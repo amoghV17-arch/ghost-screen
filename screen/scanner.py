@@ -7,18 +7,12 @@ import time
 from typing import Any, Callable
 
 from core.contracts import Rect, ScanResult
+from intel.classify import classify as default_classify
 from screen.capture import Capture
 from screen.changes import ChangeDetector, merge_rects, rects_intersect, union_rect
 from screen.ocr import Ocr
 
 logger = logging.getLogger(__name__)
-
-
-def default_classify(
-    lines: list[tuple[Rect, str, float]],
-) -> list[tuple[Rect, str, str]]:
-    """Placeholder classifier that marks every detected line as unknown."""
-    return [(rect, "unknown", "unknown") for rect, _text, _conf in lines]
 
 
 def get_foreground_window_id() -> int:

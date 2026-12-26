@@ -3,7 +3,12 @@ import logging
 import numpy as np
 
 from core.contracts import Rect, ScanResult
-from screen.scanner import Scanner, default_classify
+from screen.scanner import Scanner
+
+
+def test_scanner_uses_intel_classify_by_default():
+    scanner = Scanner(on_scan=lambda _r: None)
+    assert scanner._classify.__module__ == "intel.classify"
 
 
 def _solid(h=192, w=256, color=(0, 0, 0)):
@@ -48,11 +53,6 @@ class FakeOcr:
     def read(self, img, origin=(0, 0)):
         self.calls.append((img.shape, origin))
         return self.fn(img, origin)
-
-
-def test_default_classify_marks_unknown():
-    lines = [(Rect(0, 0, 10, 10), "hello", 0.99)]
-    assert default_classify(lines) == [(Rect(0, 0, 10, 10), "unknown", "unknown")]
 
 
 def test_change_publishes_stale_immediately_then_ocrs_after_settle():

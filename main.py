@@ -9,12 +9,13 @@ from pynput import keyboard
 
 # Import Scanner (and thus screen.capture DPI awareness) before QApplication.
 from core.contracts import Rect, ScanResult
-from core.cover import cover_rects
+from core.cover import _subtract, cover_rects
 from core.threat import ThreatMachine, ThreatState
 from intel.classify import classify
 from overlay.window import Overlay
 from overlay.win32 import exclude_from_capture
 from screen.scanner import Scanner
+from ui.status import StatusWindow
 from vision.camera import CameraThread
 
 
@@ -66,6 +67,10 @@ def main():
 
     camera = CameraThread(on_face)
     scanner = Scanner(on_scan=on_scan, classify=classify)
+    status = StatusWindow()
+    status.show()
+    status_rect = status.physical_rect()
+    scanner.set_ignore(status_rect)
     machine = ThreatMachine()
     hotkeys = Hotkeys(machine)
     hotkeys.quit.connect(app.quit)
@@ -80,15 +85,23 @@ def main():
     previous_state = machine.state
     previous_scan_ts = None
     frozen_scan = None
+    last_activation_ms = None
+    mode_label = 'relaxed' if args.relaxed else 'strict'
 
     def tick():
         nonlocal previous_cover, previous_state, previous_scan_ts, frozen_scan
+        nonlocal status_rect, last_activation_ms
         with lock:
             face = latest['face']
             live_scan = latest['scan']
 
         now = time.monotonic()
         state = machine.update(face, now)
+
+        cur_status_rect = status.physical_rect()
+        if cur_status_rect != status_rect:
+            status_rect = cur_status_rect
+            scanner.set_ignore(status_rect)
 
         if args.recordable and state != ThreatState.SAFE:
             if frozen_scan is None:
@@ -99,14 +112,16 @@ def main():
             scan = live_scan
 
         cover = cover_rects(state, scan, bounds, not args.relaxed, now=now)
+        if cover:
+            cover = [piece for area in cover for piece in _subtract(area, status_rect)]
 
         # Timing logs: numbers only, never screen text.
         if state != previous_state:
             if state == ThreatState.THREAT and face is not None:
-                confirm_ms = (now - face.ts) * 1000.0
+                last_activation_ms = (now - face.ts) * 1000.0
                 print(
                     f'[state] {previous_state.value}->{state.value} '
-                    f'confirm_to_tick_ms={confirm_ms:.1f} cover_rects={len(cover)}',
+                    f'confirm_to_tick_ms={last_activation_ms:.1f} cover_rects={len(cover)}',
                     flush=True,
                 )
             else:
@@ -129,6 +144,18 @@ def main():
             elif state != previous_state:
                 print(f'[overlay] set_cover_ms={overlay_ms:.1f} rects={len(cover)}', flush=True)
             previous_cover = cover
+
+        status.update_status(
+            state=state.value,
+            face_count=0 if face is None else face.count,
+            mode=mode_label,
+            safe_count=0 if scan is None else len(scan.safe),
+            sensitive_count=0 if scan is None else len(scan.sensitive),
+            categories=None if scan is None else scan.categories,
+            ocr_ms=0.0 if scan is None else scan.ocr_ms,
+            activation_ms=last_activation_ms,
+            now=now,
+        )
 
         if scan is not None and scan.ts != previous_scan_ts:
             previous_scan_ts = scan.ts
@@ -159,6 +186,7 @@ def main():
         camera.stop()
         scanner.join(timeout=3)
         camera.join(timeout=3)
+        status.close()
         overlay.hide()
 
 

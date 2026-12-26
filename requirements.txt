@@ -3,6 +3,8 @@ numpy
 mss
 rapidocr-onnxruntime==1.4.4
 fastembed
+tokenizers>=0.20,<1
+huggingface-hub>=0.20,<3
 PySide6
 pynput
 psutil

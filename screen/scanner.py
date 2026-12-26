@@ -37,6 +37,7 @@ class Scanner(threading.Thread):
         clock: Callable[[], float] = time.monotonic,
         poll_interval: float = 0.1,
         settle_s: float = 0.15,
+        max_wait_s: float = 0.75,
         heartbeat_s: float = 1.0,
         ocr_padding: int = 24,
         daemon: bool = True,
@@ -52,6 +53,7 @@ class Scanner(threading.Thread):
         self._clock = clock
         self.poll_interval = poll_interval
         self.settle_s = settle_s
+        self.max_wait_s = max_wait_s
         self.heartbeat_s = heartbeat_s
         self.ocr_padding = ocr_padding
 
@@ -71,6 +73,7 @@ class Scanner(threading.Thread):
         self._last_fg: int | None = None
         self._pending: list[Rect] = []
         self._last_change_ts: float | None = None
+        self._pending_since: float | None = None
         self._last_frame: Any = None
         self._needs_rescan = False
 
@@ -139,6 +142,7 @@ class Scanner(threading.Thread):
         self._categories = {}
         self._pending = []
         self._last_change_ts = None
+        self._pending_since = None
         self._needs_rescan = True
         self._detector.reset()
         self._publish(self._clock(), ok=False)
@@ -155,6 +159,7 @@ class Scanner(threading.Thread):
                 self._pending = []
                 self._categories = {}
                 self._last_change_ts = None
+                self._pending_since = None
                 self._needs_rescan = True
                 self._detector.reset()
                 self._publish(self._clock(), ok=False)
@@ -175,6 +180,7 @@ class Scanner(threading.Thread):
                 self._stale = [full]
                 self._pending = [full]
                 self._last_change_ts = now
+                self._pending_since = now
                 self._detector.reset()
                 self._detector.detect(frame, ignore=ignore)
                 self._publish(now, ok=True)
@@ -184,6 +190,8 @@ class Scanner(threading.Thread):
             changed = self._detector.detect(frame, ignore=ignore)
 
             if changed:
+                if self._pending_since is None:
+                    self._pending_since = now
                 self._safe = self._drop_touching(self._safe, changed)
                 self._sensitive = self._drop_touching(self._sensitive, changed)
                 self._stale = merge_rects(self._stale + changed)
@@ -191,10 +199,12 @@ class Scanner(threading.Thread):
                 self._last_change_ts = now
                 # Publish stale tiles immediately before running OCR.
                 self._publish(now, ok=True)
-                return
+                if now - self._pending_since < self.max_wait_s:
+                    return
 
             if self._pending and self._last_change_ts is not None:
-                if (now - self._last_change_ts) >= self.settle_s:
+                if ((now - self._last_change_ts) >= self.settle_s or
+                        (self._pending_since is not None and now - self._pending_since >= self.max_wait_s)):
                     self._run_pending_ocr(capture, frame, w, h, ignore)
                     return
 
@@ -214,11 +224,13 @@ class Scanner(threading.Thread):
         raw_box = union_rect(self._pending)
         if raw_box is None:
             self._pending = []
+            self._pending_since = None
             return
 
         region = self._pad_and_clamp(raw_box, w, h)
         if region.w <= 0 or region.h <= 0:
             self._pending = []
+            self._pending_since = None
             self._stale = []
             self._publish(self._clock(), ok=True)
             return
@@ -273,11 +285,13 @@ class Scanner(threading.Thread):
             self._pending = merge_rects(dirty_during_ocr)
             self._stale = merge_rects(dirty_during_ocr)
             self._last_change_ts = after_now
+            self._pending_since = after_now
             self._publish(after_now, ok=True)
             return
 
         self._apply_region_results(region, classified, ())
         self._pending = []
+        self._pending_since = None
         self._stale = []
         self._last_change_ts = None
         self._needs_rescan = False

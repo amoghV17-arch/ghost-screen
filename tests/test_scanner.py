@@ -403,3 +403,33 @@ def test_rescan_request_waits_for_inflight_publication():
         requester.join(3)
     assert requested.is_set()
     assert scanner._reset_requested.is_set()
+
+
+def test_continuous_pixel_changes_do_not_starve_ocr():
+    clock = FakeClock(0)
+    frames = [_solid(64, 64, color=(i, i, i)) for i in range(20)]
+    ocr = FakeOcr()
+    scanner = Scanner(lambda _: None, capture=FakeCapture(frames), ocr=ocr,
+                      get_foreground=lambda: 1, clock=clock, settle_s=.15)
+    for _ in range(12):
+        scanner.step()
+        clock.advance(.1)
+    assert ocr.calls, 'OCR must run even while pixels continue changing'
+
+
+def test_unaffected_safe_text_can_appear_while_another_tile_keeps_changing():
+    clock = FakeClock(0)
+    frame_a = _solid(64, 128)
+    frame_b = frame_a.copy()
+    frame_b[20, 90] = 255
+    capture = FakeCapture([frame_a, frame_b] * 20)
+    ocr = FakeOcr(lambda _img, _origin: [(Rect(4, 4, 30, 12), 'fake public', .99)])
+    results = []
+    scanner = Scanner(results.append, capture=capture, ocr=ocr,
+                      classify=lambda lines: [(rect, 'safe', 'public') for rect, _, _ in lines],
+                      get_foreground=lambda: 1, clock=clock)
+    for _ in range(12):
+        scanner.step()
+        clock.advance(.1)
+    assert any(Rect(4, 4, 30, 12) in result.safe and
+               Rect(64, 0, 64, 64) in result.stale for result in results)

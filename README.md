@@ -59,6 +59,12 @@ Optional flags:
 
 Without the cached semantic model, classification falls back to a small UI allow-list (`Save`, `Cancel`, `Help`, etc.).
 
+Strict mode also covers unknown text and non-text screen areas. Relaxed mode
+keeps more of the screen visible, but OCR misses and unknown or misclassified
+text can remain visible. Neither mode guarantees privacy. During OCR the whole
+screen can temporarily remain covered; continuously changing content may delay
+selective visibility. Keep demo content still and allow time for the first scan.
+
 Demo pages (all obviously fake data, no external assets): `demo/bank.html`, `demo/chat.html`, `demo/news.html`, and `demo/notes.py`.
 
 ## Hotkeys

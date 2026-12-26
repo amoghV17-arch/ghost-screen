@@ -1,0 +1,278 @@
+import logging
+
+import numpy as np
+
+from core.contracts import Rect, ScanResult
+from screen.scanner import Scanner, default_classify
+
+
+def _solid(h=192, w=256, color=(0, 0, 0)):
+    frame = np.empty((h, w, 3), dtype=np.uint8)
+    frame[:] = color
+    return frame
+
+
+class FakeClock:
+    def __init__(self, start=10.0):
+        self.t = start
+
+    def __call__(self):
+        return self.t
+
+    def advance(self, dt):
+        self.t += dt
+
+
+class FakeCapture:
+    def __init__(self, frames):
+        self.frames = list(frames)
+        self.idx = 0
+        self.closed = False
+
+    def grab(self):
+        if self.idx < len(self.frames):
+            frame = self.frames[self.idx]
+            self.idx += 1
+            return frame
+        return self.frames[-1]
+
+    def close(self):
+        self.closed = True
+
+
+class FakeOcr:
+    def __init__(self, fn=None):
+        self.calls = []
+        self.fn = fn or (lambda img, origin: [])
+
+    def read(self, img, origin=(0, 0)):
+        self.calls.append((img.shape, origin))
+        return self.fn(img, origin)
+
+
+def test_default_classify_marks_unknown():
+    lines = [(Rect(0, 0, 10, 10), "hello", 0.99)]
+    assert default_classify(lines) == [(Rect(0, 0, 10, 10), "unknown", "unknown")]
+
+
+def test_change_publishes_stale_immediately_then_ocrs_after_settle():
+    clock = FakeClock(0.0)
+    f1 = _solid(128, 128)
+    f2 = f1.copy()
+    f2[10:40, 10:40] = (255, 255, 255)
+    cap = FakeCapture([f1, f1, f1, f2, f2, f2, f2])
+    ocr = FakeOcr(
+        lambda img, origin: [(Rect(origin[0] + 2, origin[1] + 2, 20, 10), "public", 0.9)]
+    )
+    results: list[ScanResult] = []
+    fg = [1]
+
+    scanner = Scanner(
+        on_scan=results.append,
+        classify=lambda lines: [(r, "safe", "public") for r, _t, _c in lines],
+        capture=cap,
+        ocr=ocr,
+        get_foreground=lambda: fg[0],
+        clock=clock,
+        settle_s=0.15,
+        heartbeat_s=1.0,
+        ocr_padding=8,
+    )
+
+    # First frame: immediate full-screen stale before OCR
+    scanner.step()
+    assert len(results) == 1
+    assert results[-1].stale == (Rect(0, 0, 128, 128),)
+    assert ocr.calls == []
+
+    # Settle after 0.2s -> OCR runs and clears stale
+    clock.advance(0.2)
+    scanner.step()
+    assert len(ocr.calls) == 1
+    assert len(results) == 2
+    assert results[-1].stale == ()
+    assert results[-1].safe == (Rect(2, 2, 20, 10),)
+
+    # Change in top-left tile drops touching safe rect and publishes stale immediately
+    clock.advance(0.1)
+    scanner.step()
+    assert len(results) == 3
+    assert results[-1].safe == ()
+    assert results[-1].stale == (Rect(0, 0, 64, 64),)
+    assert len(ocr.calls) == 1
+
+    # Not yet settled (0.05s) -> still no OCR
+    clock.advance(0.05)
+    scanner.step()
+    assert len(ocr.calls) == 1
+
+    # Settled (0.15s total) -> OCR runs again on padded region
+    clock.advance(0.10)
+    scanner.step()
+    assert len(ocr.calls) == 2
+    assert results[-1].stale == ()
+    assert results[-1].safe == (Rect(2, 2, 20, 10),)
+
+
+def test_foreground_change_drops_cache_and_rescans_full_screen():
+    clock = FakeClock(0.0)
+    f = _solid(128, 128)
+    cap = FakeCapture([f, f, f])
+    ocr = FakeOcr(
+        lambda img, origin: [(Rect(5, 5, 20, 10), "ok", 0.95)]
+    )
+    results: list[ScanResult] = []
+    fg = [100]
+
+    scanner = Scanner(
+        on_scan=results.append,
+        classify=lambda lines: [(r, "safe", "public") for r, _t, _c in lines],
+        capture=cap,
+        ocr=ocr,
+        get_foreground=lambda: fg[0],
+        clock=clock,
+        settle_s=0.15,
+    )
+
+    scanner.step()
+    clock.advance(0.2)
+    scanner.step()
+    assert results[-1].safe == (Rect(5, 5, 20, 10),)
+
+    fg[0] = 200
+    clock.advance(0.1)
+    scanner.step()
+    assert results[-1].safe == ()
+    assert results[-1].stale == (Rect(0, 0, 128, 128),)
+
+
+def test_pixels_changed_during_ocr_discards_dirty_tiles():
+    clock = FakeClock(0.0)
+    f1 = _solid(128, 128)
+    f2 = f1.copy()
+    f2[10:40, 10:40] = (255, 255, 255)
+    # First grab returns f1, settle grab returns f1, post-OCR grab returns f2 (changed mid-scan)
+    cap = FakeCapture([f1, f1, f2])
+    ocr = FakeOcr(
+        lambda img, origin: [(Rect(12, 12, 20, 10), "stale", 0.9)]
+    )
+    results: list[ScanResult] = []
+
+    scanner = Scanner(
+        on_scan=results.append,
+        classify=lambda lines: [(r, "safe", "public") for r, _t, _c in lines],
+        capture=cap,
+        ocr=ocr,
+        get_foreground=lambda: 1,
+        clock=clock,
+        settle_s=0.15,
+    )
+
+    scanner.step()
+    clock.advance(0.2)
+    scanner.step()
+    assert results[-1].safe == ()
+    assert results[-1].stale == (Rect(0, 0, 64, 64),)
+
+
+def test_set_ignore_skips_status_window_changes():
+    clock = FakeClock(0.0)
+    f1 = _solid(128, 128)
+    f2 = f1.copy()
+    f2[10:40, 10:40] = (255, 255, 255)
+    cap = FakeCapture([f1, f1, f2])
+    ocr = FakeOcr()
+    results: list[ScanResult] = []
+
+    scanner = Scanner(
+        on_scan=results.append,
+        capture=cap,
+        ocr=ocr,
+        get_foreground=lambda: 1,
+        clock=clock,
+        settle_s=0.15,
+        heartbeat_s=10.0,
+    )
+    scanner.set_ignore(Rect(0, 0, 64, 64))
+
+    scanner.step()
+    clock.advance(0.2)
+    scanner.step()
+    count_before = len(results)
+    clock.advance(0.1)
+    scanner.step()
+    assert len(results) == count_before
+
+
+def test_heartbeat_republishes_with_fresh_timestamp():
+    clock = FakeClock(0.0)
+    f = _solid(128, 128)
+    cap = FakeCapture([f])
+    ocr = FakeOcr()
+    results: list[ScanResult] = []
+
+    scanner = Scanner(
+        on_scan=results.append,
+        capture=cap,
+        ocr=ocr,
+        get_foreground=lambda: 1,
+        clock=clock,
+        settle_s=0.15,
+        heartbeat_s=1.0,
+    )
+
+    scanner.step()
+    clock.advance(0.2)
+    scanner.step()
+    assert len(results) == 2
+    t_ocr = results[-1].ts
+
+    clock.advance(0.5)
+    scanner.step()
+    assert len(results) == 2
+
+    clock.advance(0.6)
+    scanner.step()
+    assert len(results) == 3
+    assert results[-1].ts > t_ocr
+    assert results[-1].ok is True
+
+
+def test_exception_publishes_not_ok_logs_type_only_and_keeps_running(caplog):
+    clock = FakeClock(0.0)
+    f = _solid(128, 128)
+    cap = FakeCapture([f])
+
+    class BoomOcr:
+        def __init__(self):
+            self.fail = True
+
+        def read(self, img, origin=(0, 0)):
+            if self.fail:
+                self.fail = False
+                raise RuntimeError("SECRET_OCR_TEXT_DO_NOT_LOG")
+            return []
+
+    results: list[ScanResult] = []
+    scanner = Scanner(
+        on_scan=results.append,
+        capture=cap,
+        ocr=BoomOcr(),
+        get_foreground=lambda: 1,
+        clock=clock,
+        settle_s=0.15,
+    )
+
+    with caplog.at_level(logging.WARNING):
+        scanner.step()
+        clock.advance(0.2)
+        scanner.step()
+        assert results[-1].ok is False
+        assert results[-1].safe == ()
+        assert "RuntimeError" in caplog.text
+        assert "SECRET_OCR_TEXT_DO_NOT_LOG" not in caplog.text
+
+        # Keeps running on subsequent ticks
+        clock.advance(1.1)
+        scanner.step()
+        assert results[-1].ok is True

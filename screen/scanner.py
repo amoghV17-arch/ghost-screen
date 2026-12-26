@@ -40,6 +40,7 @@ class Scanner(threading.Thread):
         heartbeat_s: float = 1.0,
         ocr_padding: int = 24,
         daemon: bool = True,
+        pause_event: threading.Event | None = None,
     ) -> None:
         super().__init__(name="ghostscreen-scanner", daemon=daemon)
         self._on_scan = on_scan
@@ -55,6 +56,8 @@ class Scanner(threading.Thread):
         self.ocr_padding = ocr_padding
 
         self._stop_event = threading.Event()
+        self._pause_event = pause_event or threading.Event()
+        self._reset_requested = threading.Event()
         self._ignore_lock = threading.Lock()
         self._ignore_rects: tuple[Rect, ...] = ()
 
@@ -83,6 +86,9 @@ class Scanner(threading.Thread):
         """Request the scanner thread to stop."""
         self._stop_event.set()
 
+    def request_rescan(self) -> None:
+        self._reset_requested.set()
+
     def _ensure_capture(self) -> Capture:
         if self._capture is None:
             self._capture = Capture()
@@ -94,7 +100,7 @@ class Scanner(threading.Thread):
         return self._ocr
 
     def _publish(self, now: float, ok: bool = True) -> None:
-        ok = ok and not self._needs_rescan
+        ok = ok and not self._needs_rescan and not self._reset_requested.is_set()
         if ok:
             result = ScanResult(
                 ts=now,
@@ -137,6 +143,17 @@ class Scanner(threading.Thread):
     def step(self) -> None:
         """Run one poll cycle (grab, detect changes, publish stale, OCR if settled)."""
         try:
+            if self._reset_requested.is_set():
+                self._safe = []
+                self._sensitive = []
+                self._stale = []
+                self._pending = []
+                self._categories = {}
+                self._last_change_ts = None
+                self._needs_rescan = True
+                self._detector.reset()
+                self._reset_requested.clear()
+                self._publish(self._clock(), ok=False)
             capture = self._ensure_capture()
             frame = capture.grab()
             now = self._clock()
@@ -280,6 +297,9 @@ class Scanner(threading.Thread):
     def run(self) -> None:
         try:
             while not self._stop_event.is_set():
+                if self._pause_event.is_set():
+                    self._stop_event.wait(0.1)
+                    continue
                 tick_start = self._clock()
                 self.step()
                 elapsed = self._clock() - tick_start

@@ -14,7 +14,7 @@ def test_failed_read_retries_and_reports_faces(monkeypatch):
         def isOpened(self):
             return True
         def read(self):
-            return (False, None) if self.failed else (True, np.zeros((240, 320, 3), dtype=np.uint8))
+            return (False, None) if self.failed else (True, np.full((240, 320, 3), 128, dtype=np.uint8))
         def release(self):
             self.released = True
     class Detector:
@@ -34,3 +34,22 @@ def test_failed_read_retries_and_reports_faces(monkeypatch):
     assert not worker.is_alive()
     assert [(s.healthy, s.count) for s in states] == [(False, 0), (True, 2)]
     assert all(c.released for c in captures)
+
+
+def test_dark_camera_frame_reports_unhealthy(monkeypatch):
+    states = []
+    class Capture:
+        def __init__(self, *args): pass
+        def isOpened(self): return True
+        def read(self): return True, np.zeros((24, 32, 3), dtype=np.uint8)
+        def release(self): pass
+    monkeypatch.setattr(camera.cv2, 'VideoCapture', Capture)
+    monkeypatch.setattr(camera.cv2.FaceDetectorYN, 'create', lambda *args: object())
+    def on_face(state):
+        states.append(state)
+        worker.stop()
+    worker = camera.CameraThread(on_face)
+    worker.start()
+    worker.join(3)
+    assert not worker.is_alive()
+    assert len(states) == 1 and not states[0].healthy

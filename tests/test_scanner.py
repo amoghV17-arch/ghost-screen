@@ -238,6 +238,25 @@ def test_heartbeat_republishes_with_fresh_timestamp():
     assert results[-1].ok is True
 
 
+def test_resuming_requires_full_fresh_scan():
+    clock = FakeClock(0)
+    frame = _solid(128, 128)
+    results = []
+    scanner = Scanner(results.append, capture=FakeCapture([frame]), ocr=FakeOcr(),
+                      get_foreground=lambda: 1, clock=clock)
+    scanner.step()
+    clock.advance(.2)
+    scanner.step()
+    assert results[-1].ok
+    scanner.request_rescan()
+    clock.advance(.1)
+    scanner.step()
+    assert not results[-1].ok
+    clock.advance(.2)
+    scanner.step()
+    assert results[-1].ok
+
+
 def test_exception_publishes_not_ok_logs_type_only_and_keeps_running(caplog):
     clock = FakeClock(0.0)
     f = _solid(128, 128)

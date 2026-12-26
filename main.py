@@ -32,6 +32,12 @@ class Hotkeys(QObject):
         self.machine.toggle_panic()
 
 
+def calculate_cover(state, scan, bounds, strict, recordable, now):
+    if recordable and state != ThreatState.SAFE:
+        return [bounds]
+    return cover_rects(state, scan, bounds, strict, now=now)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--relaxed', action='store_true')
@@ -79,10 +85,9 @@ def main():
     previous_cover = None
     previous_state = machine.state
     previous_scan_ts = None
-    frozen_scan = None
 
     def tick():
-        nonlocal previous_cover, previous_state, previous_scan_ts, frozen_scan
+        nonlocal previous_cover, previous_state, previous_scan_ts
         with lock:
             face = latest['face']
             live_scan = latest['scan']
@@ -90,15 +95,8 @@ def main():
         now = time.monotonic()
         state = machine.update(face, now)
 
-        if args.recordable and state != ThreatState.SAFE:
-            if frozen_scan is None:
-                frozen_scan = live_scan
-            scan = frozen_scan
-        else:
-            frozen_scan = None
-            scan = live_scan
-
-        cover = cover_rects(state, scan, bounds, not args.relaxed, now=now)
+        scan = None if args.recordable else live_scan
+        cover = calculate_cover(state, scan, bounds, not args.relaxed, args.recordable, now)
 
         # Timing logs: numbers only, never screen text.
         if state != previous_state:
@@ -106,7 +104,7 @@ def main():
                 confirm_ms = (now - face.ts) * 1000.0
                 print(
                     f'[state] {previous_state.value}->{state.value} '
-                    f'confirm_to_tick_ms={confirm_ms:.1f} cover_rects={len(cover)}',
+                    f'face_result_to_tick_ms={confirm_ms:.1f} cover_rects={len(cover)}',
                     flush=True,
                 )
             else:
@@ -122,7 +120,7 @@ def main():
             if state in (ThreatState.THREAT, ThreatState.RECOVERY) and scan is not None and scan.stale:
                 recover_ms = (time.monotonic() - scan.ts) * 1000.0
                 print(
-                    f'[recover] stale={len(scan.stale)} change_to_cover_ms={recover_ms:.1f} '
+                    f'[recover] stale={len(scan.stale)} publish_to_overlay_ms={recover_ms:.1f} '
                     f'overlay_ms={overlay_ms:.1f} cover_rects={len(cover)}',
                     flush=True,
                 )
@@ -147,7 +145,8 @@ def main():
     timer.start(33)
 
     camera.start()
-    scanner.start()
+    if not args.recordable:
+        scanner.start()
     listener.start()
     print('GhostScreen running. Ctrl+Alt+P: panic shield; Ctrl+Alt+Q: quit', flush=True)
     try:
@@ -155,9 +154,11 @@ def main():
     finally:
         timer.stop()
         listener.stop()
-        scanner.stop()
+        if not args.recordable:
+            scanner.stop()
         camera.stop()
-        scanner.join(timeout=3)
+        if not args.recordable:
+            scanner.join(timeout=3)
         camera.join(timeout=3)
         overlay.hide()
 

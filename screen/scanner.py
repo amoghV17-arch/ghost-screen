@@ -68,6 +68,7 @@ class Scanner(threading.Thread):
         self._pending: list[Rect] = []
         self._last_change_ts: float | None = None
         self._last_frame: Any = None
+        self._needs_rescan = False
 
     def set_ignore(self, rect: Rect | None) -> None:
         """Ignore changes inside the given screen rect (e.g. our status window)."""
@@ -93,6 +94,7 @@ class Scanner(threading.Thread):
         return self._ocr
 
     def _publish(self, now: float, ok: bool = True) -> None:
+        ok = ok and not self._needs_rescan
         if ok:
             result = ScanResult(
                 ts=now,
@@ -128,6 +130,8 @@ class Scanner(threading.Thread):
         self._categories = {}
         self._pending = []
         self._last_change_ts = None
+        self._needs_rescan = True
+        self._detector.reset()
         self._publish(self._clock(), ok=False)
 
     def step(self) -> None:
@@ -204,34 +208,36 @@ class Scanner(threading.Thread):
         lines = ocr.read(crop, origin=(region.x, region.y))
         self._last_ocr_ms = (self._clock() - t0) * 1000.0
 
-        # Check whether pixels in the scanned region changed while OCR was running.
+        # Classify before the final capture so changes during either operation are detected.
+        classified = self._classify(lines)
         after_frame = capture.grab()
         after_now = self._clock()
         ah, aw = after_frame.shape[:2]
         if ah == h and aw == w:
-            before_crop = frame[region.y : region.y + region.h, region.x : region.x + region.w]
-            after_crop = after_frame[region.y : region.y + region.h, region.x : region.x + region.w]
             dirty_during_ocr = self._detector.changed_tiles_between(
-                before_crop,
-                after_crop,
+                frame,
+                after_frame,
                 ignore=ignore,
-                origin=(region.x, region.y),
             )
         else:
             dirty_during_ocr = [Rect(x=0, y=0, w=aw, h=ah)]
 
-        # Advance detector state to the post-OCR frame so we don't re-trigger unnecessarily.
+        foreground_after = self._get_foreground()
+        if foreground_after != self._last_fg:
+            dirty_during_ocr = [Rect(0, 0, aw, ah)]
+            self._last_fg = foreground_after
+
+        # Advance only after recording all changed tiles across the whole screen.
         self._detector.detect(after_frame, ignore=ignore)
         self._last_frame = after_frame
 
         if dirty_during_ocr:
             # Discard OCR results touching tiles that changed mid-scan.
-            valid_lines = [
+            classified = [
                 item
-                for item in lines
+                for item in classified
                 if not any(rects_intersect(item[0], d) for d in dirty_during_ocr)
             ]
-            classified = self._classify(valid_lines)
             self._apply_region_results(region, classified, dirty_during_ocr)
             self._pending = merge_rects(dirty_during_ocr)
             self._stale = merge_rects(dirty_during_ocr)
@@ -239,11 +245,11 @@ class Scanner(threading.Thread):
             self._publish(after_now, ok=True)
             return
 
-        classified = self._classify(lines)
         self._apply_region_results(region, classified, ())
         self._pending = []
         self._stale = []
         self._last_change_ts = None
+        self._needs_rescan = False
         self._publish(after_now, ok=True)
 
     def _apply_region_results(

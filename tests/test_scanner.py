@@ -272,7 +272,52 @@ def test_exception_publishes_not_ok_logs_type_only_and_keeps_running(caplog):
         assert "RuntimeError" in caplog.text
         assert "SECRET_OCR_TEXT_DO_NOT_LOG" not in caplog.text
 
-        # Keeps running on subsequent ticks
+        # A later heartbeat cannot clear the failure without a full rescan.
         clock.advance(1.1)
         scanner.step()
+        assert results[-1].ok is False
+        clock.advance(0.2)
+        scanner.step()
         assert results[-1].ok is True
+
+
+def test_changes_outside_ocr_region_invalidate_cached_safe_during_classification():
+    clock = FakeClock(0.0)
+    initial = _solid(128, 256)
+    local_change = initial.copy()
+    local_change[10:40, 10:40] = 255
+    outside_change = local_change.copy()
+    outside_change[10:40, 200:230] = 255
+    cap = FakeCapture([initial, initial, initial, local_change, local_change, outside_change])
+    results = []
+    ocr = FakeOcr(lambda img, origin: [(Rect(200, 10, 20, 10), 'public', .9)] if origin == (0, 0) else [])
+    scanner = Scanner(results.append, classify=lambda lines: [(r, 'safe', 'public') for r, _, _ in lines],
+                      capture=cap, ocr=ocr, get_foreground=lambda: 1, clock=clock, ocr_padding=0)
+    scanner.step()
+    clock.advance(.2)
+    scanner.step()
+    assert results[-1].safe == (Rect(200, 10, 20, 10),)
+    clock.advance(.1)
+    scanner.step()
+    clock.advance(.2)
+    scanner.step()
+    assert results[-1].safe == ()
+    assert results[-1].stale == (Rect(192, 0, 64, 64),)
+
+
+def test_foreground_change_during_classification_re_covers_entire_screen():
+    clock = FakeClock(0)
+    frame = _solid(128, 128)
+    fg = [1]
+    results = []
+    def classify(lines):
+        fg[0] = 2
+        return [(r, 'safe', 'public') for r, _, _ in lines]
+    scanner = Scanner(results.append, classify=classify, capture=FakeCapture([frame]),
+                      ocr=FakeOcr(lambda img, origin: [(Rect(5, 5, 20, 10), 'public', .9)]),
+                      get_foreground=lambda: fg[0], clock=clock)
+    scanner.step()
+    clock.advance(.2)
+    scanner.step()
+    assert results[-1].safe == ()
+    assert results[-1].stale == (Rect(0, 0, 128, 128),)

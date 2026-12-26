@@ -89,14 +89,14 @@ def test_change_publishes_stale_immediately_then_ocrs_after_settle():
     clock.advance(0.2)
     scanner.step()
     assert len(ocr.calls) == 1
-    assert len(results) == 2
+    assert len(results) == 3
     assert results[-1].stale == ()
     assert results[-1].safe == (Rect(2, 2, 20, 10),)
 
     # Change in top-left tile drops touching safe rect and publishes stale immediately
     clock.advance(0.1)
     scanner.step()
-    assert len(results) == 3
+    assert len(results) == 4
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(0, 0, 64, 64),)
     assert len(ocr.calls) == 1
@@ -224,16 +224,16 @@ def test_heartbeat_republishes_with_fresh_timestamp():
     scanner.step()
     clock.advance(0.2)
     scanner.step()
-    assert len(results) == 2
+    assert len(results) == 3
     t_ocr = results[-1].ts
 
     clock.advance(0.5)
     scanner.step()
-    assert len(results) == 2
+    assert len(results) == 3
 
     clock.advance(0.6)
     scanner.step()
-    assert len(results) == 3
+    assert len(results) == 4
     assert results[-1].ts > t_ocr
     assert results[-1].ok is True
 
@@ -340,3 +340,66 @@ def test_foreground_change_during_classification_re_covers_entire_screen():
     scanner.step()
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(0, 0, 128, 128),)
+
+
+def test_scanner_covers_whole_screen_while_ocr_is_in_progress():
+    clock = FakeClock(0)
+    frame = _solid(128, 256)
+    results = []
+    def read(_img, _origin):
+        assert results[-1].stale == (Rect(0, 0, 256, 128),)
+        return []
+    capture = FakeCapture([frame])
+    scanner = Scanner(results.append, capture=capture, ocr=FakeOcr(read),
+                      get_foreground=lambda: 1, clock=clock)
+    scanner._last_fg = 1
+    scanner._pending = [Rect(0, 0, 64, 64)]
+    scanner._stale = [Rect(0, 0, 64, 64)]
+    scanner._safe = [Rect(200, 10, 20, 10)]
+    scanner._publish(clock())
+    scanner._run_pending_ocr(capture, frame, 256, 128, ())
+    assert results[-1].ok and not results[-1].stale
+
+
+def test_stop_during_ocr_does_not_classify_or_publish_result():
+    import threading
+    entered, release = threading.Event(), threading.Event()
+    results, classified = [], []
+    def read(_img, _origin):
+        entered.set()
+        assert release.wait(3)
+        return [(Rect(0, 0, 10, 10), 'fake', .9)]
+    scanner = Scanner(results.append, capture=FakeCapture([_solid(64, 64)]),
+                      ocr=FakeOcr(read), classify=lambda lines: classified.append(lines) or [],
+                      get_foreground=lambda: 1, settle_s=0, poll_interval=.01)
+    scanner.start()
+    assert entered.wait(3)
+    scanner.stop()
+    count = len(results)
+    release.set()
+    scanner.join(3)
+    assert not scanner.is_alive()
+    assert not classified
+    assert len(results) == count
+
+
+def test_rescan_request_waits_for_inflight_publication():
+    import threading
+    entered, release, requested = threading.Event(), threading.Event(), threading.Event()
+    def on_scan(_result):
+        entered.set()
+        assert release.wait(3)
+    scanner = Scanner(on_scan)
+    publisher = threading.Thread(target=lambda: scanner._publish(1))
+    publisher.start()
+    assert entered.wait(3)
+    requester = threading.Thread(target=lambda: (scanner.request_rescan(), requested.set()))
+    requester.start()
+    try:
+        assert not requested.wait(.1)
+    finally:
+        release.set()
+        publisher.join(3)
+        requester.join(3)
+    assert requested.is_set()
+    assert scanner._reset_requested.is_set()

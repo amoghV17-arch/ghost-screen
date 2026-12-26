@@ -23,6 +23,10 @@ class Overlay(QWidget):
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setGeometry(QApplication.primaryScreen().geometry())
 
+    def cover_all(self):
+        self.setMask(QRegion(self.rect()))
+        self.show()
+
     def set_cover(self, rects: list[Rect]):
         if not rects:
             self.hide()

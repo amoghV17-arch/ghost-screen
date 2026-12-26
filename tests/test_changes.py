@@ -74,6 +74,24 @@ def test_reset_treats_next_frame_as_full_screen():
     assert det.detect(f) == [Rect(0, 0, 128, 128)]
 
 
+def test_default_detects_single_pixel_and_color_only_change():
+    det = ChangeDetector()
+    first = np.zeros((64, 64, 3), dtype=np.uint8)
+    det.detect(first)
+    changed = first.copy()
+    changed[5, 5] = (1, 0, 0)
+    assert det.detect(changed) == [Rect(0, 0, 64, 64)]
+
+
+def test_default_detects_small_caret_sized_change():
+    det = ChangeDetector()
+    first = _solid(64, 64)
+    det.detect(first)
+    changed = first.copy()
+    changed[10:26, 10:12] = 255
+    assert det.detect(changed) == [Rect(0, 0, 64, 64)]
+
+
 def test_merge_rects_and_intersect_helpers():
     assert rects_intersect(Rect(0, 0, 10, 10), Rect(5, 5, 10, 10)) is True
     assert rects_intersect(Rect(0, 0, 10, 10), Rect(10, 0, 10, 10)) is False

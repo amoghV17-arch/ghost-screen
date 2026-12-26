@@ -83,8 +83,8 @@ class ChangeDetector:
     def __init__(
         self,
         tile_size: int = 64,
-        pixel_threshold: int = 12,
-        min_changed_ratio: float = 0.02,
+        pixel_threshold: int = 0,
+        min_changed_ratio: float = 0.0,
     ) -> None:
         self.tile_size = tile_size
         self.pixel_threshold = pixel_threshold
@@ -110,7 +110,12 @@ class ChangeDetector:
         if prev_gray.shape != curr_gray.shape:
             return [Rect(x=ox, y=oy, w=w, h=h)]
 
-        diff = np.abs(curr_gray.astype(np.int16) - prev_gray.astype(np.int16)) > self.pixel_threshold
+        if self.pixel_threshold == 0 and prev_frame.shape == curr_frame.shape:
+            diff = curr_frame != prev_frame
+            if diff.ndim == 3:
+                diff = np.any(diff, axis=2)
+        else:
+            diff = np.abs(curr_gray.astype(np.int16) - prev_gray.astype(np.int16)) > self.pixel_threshold
 
         for rect in ignore:
             rx0 = max(0, rect.x - ox)
@@ -134,7 +139,8 @@ class ChangeDetector:
                 tile = diff[y0:y1, x0:x1]
                 if tile.size == 0:
                     continue
-                if (int(np.count_nonzero(tile)) / tile.size) >= self.min_changed_ratio:
+                count = int(np.count_nonzero(tile))
+                if count and (count / tile.size) >= self.min_changed_ratio:
                     changed.add((r, c))
 
         if not changed:
@@ -187,12 +193,11 @@ class ChangeDetector:
 
     def detect(self, frame: np.ndarray, ignore: Iterable[Rect] = ()) -> list[Rect]:
         """Compare frame against the previous frame and return merged changed Rects."""
-        curr = _to_gray(frame)
-        h, w = curr.shape
-        if self._prev is None or self._prev.shape != curr.shape:
-            self._prev = curr
+        h, w = frame.shape[:2]
+        if self._prev is None or self._prev.shape != frame.shape:
+            self._prev = frame.copy()
             return [Rect(x=0, y=0, w=w, h=h)]
 
-        boxes = self.changed_tiles_between(self._prev, curr, ignore=ignore)
-        self._prev = curr
+        boxes = self.changed_tiles_between(self._prev, frame, ignore=ignore)
+        self._prev = frame.copy()
         return boxes

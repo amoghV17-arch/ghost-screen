@@ -58,6 +58,7 @@ class Scanner(threading.Thread):
         self._stop_event = threading.Event()
         self._pause_event = pause_event or threading.Event()
         self._reset_requested = threading.Event()
+        self._publish_lock = threading.Lock()
         self._ignore_lock = threading.Lock()
         self._ignore_rects: tuple[Rect, ...] = ()
 
@@ -87,7 +88,8 @@ class Scanner(threading.Thread):
         self._stop_event.set()
 
     def request_rescan(self) -> None:
-        self._reset_requested.set()
+        with self._publish_lock:
+            self._reset_requested.set()
 
     def _ensure_capture(self) -> Capture:
         if self._capture is None:
@@ -99,22 +101,23 @@ class Scanner(threading.Thread):
             self._ocr = Ocr()
         return self._ocr
 
-    def _publish(self, now: float, ok: bool = True) -> None:
-        ok = ok and not self._needs_rescan and not self._reset_requested.is_set()
-        if ok:
-            result = ScanResult(
-                ts=now,
-                safe=tuple(self._safe),
-                sensitive=tuple(self._sensitive),
-                stale=tuple(self._stale),
-                categories=dict(self._categories),
-                ocr_ms=self._last_ocr_ms,
-                ok=True,
-            )
-        else:
-            result = ScanResult(ts=now, ok=False)
-        self._last_publish_ts = now
-        self._on_scan(result)
+    def _publish(self, now: float, ok: bool = True, cover_all: Rect | None = None) -> None:
+        with self._publish_lock:
+            ok = ok and not self._needs_rescan and not self._reset_requested.is_set()
+            if ok:
+                result = ScanResult(
+                    ts=now,
+                    safe=tuple(self._safe),
+                    sensitive=tuple(self._sensitive),
+                    stale=(cover_all,) if cover_all is not None else tuple(self._stale),
+                    categories=dict(self._categories),
+                    ocr_ms=self._last_ocr_ms,
+                    ok=True,
+                )
+            else:
+                result = ScanResult(ts=now, ok=False)
+            self._last_publish_ts = now
+            self._on_scan(result)
 
     def _drop_touching(self, rects: list[Rect], dirty: list[Rect]) -> list[Rect]:
         return [r for r in rects if not any(rects_intersect(r, d) for d in dirty)]
@@ -144,6 +147,8 @@ class Scanner(threading.Thread):
         """Run one poll cycle (grab, detect changes, publish stale, OCR if settled)."""
         try:
             if self._reset_requested.is_set():
+                with self._publish_lock:
+                    self._reset_requested.clear()
                 self._safe = []
                 self._sensitive = []
                 self._stale = []
@@ -152,7 +157,6 @@ class Scanner(threading.Thread):
                 self._last_change_ts = None
                 self._needs_rescan = True
                 self._detector.reset()
-                self._reset_requested.clear()
                 self._publish(self._clock(), ok=False)
             capture = self._ensure_capture()
             frame = capture.grab()
@@ -219,14 +223,24 @@ class Scanner(threading.Thread):
             self._publish(self._clock(), ok=True)
             return
 
+        # The scanner cannot poll while inference runs; close every hole first.
+        self._publish(self._clock(), cover_all=Rect(0, 0, w, h))
+        if self._stop_event.is_set():
+            return
         crop = frame[region.y : region.y + region.h, region.x : region.x + region.w]
         ocr = self._ensure_ocr()
+        if self._stop_event.is_set():
+            return
         t0 = self._clock()
         lines = ocr.read(crop, origin=(region.x, region.y))
+        if self._stop_event.is_set():
+            return
         self._last_ocr_ms = (self._clock() - t0) * 1000.0
 
         # Classify before the final capture so changes during either operation are detected.
         classified = self._classify(lines)
+        if self._stop_event.is_set():
+            return
         after_frame = capture.grab()
         after_now = self._clock()
         ah, aw = after_frame.shape[:2]

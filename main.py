@@ -1,4 +1,5 @@
 import argparse
+import math
 import sys
 import threading
 import time
@@ -70,6 +71,10 @@ def status_state(state, paused, camera_ready, scanner_ready):
     return state.value
 
 
+def screen_bounds(geometry, ratio):
+    return Rect(0, 0, math.ceil(geometry.width() * ratio), math.ceil(geometry.height() * ratio))
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--relaxed', action='store_true')
@@ -98,7 +103,8 @@ def main():
 
     screen = app.primaryScreen()
     geometry, ratio = screen.geometry(), screen.devicePixelRatio()
-    bounds = Rect(0, 0, round(geometry.width() * ratio), round(geometry.height() * ratio))
+    bounds = screen_bounds(geometry, ratio)
+    display_signature = (geometry.width(), geometry.height(), ratio)
 
     paused = threading.Event()
     strict = not args.relaxed
@@ -116,9 +122,9 @@ def main():
         if paused.is_set():
             camera.clear()
             if not args.recordable:
-                scanner.clear()
                 if scanner.worker is not None:
                     scanner.worker.request_rescan()
+                scanner.clear()
             paused.clear()
             print('Monitoring resumed; waiting for fresh results', flush=True)
         else:
@@ -145,10 +151,28 @@ def main():
 
     def tick():
         nonlocal previous_cover, previous_state, previous_scan_ts, last_topmost, previous_health, last_activation_ms
+        nonlocal bounds, display_signature
         now = time.monotonic()
         camera.poll()
         if not args.recordable:
             scanner.poll()
+        current_screen = app.primaryScreen()
+        if current_screen is None:
+            # Keep the previous full-screen shield until display information returns.
+            overlay.cover_all()
+            previous_cover = None
+            return
+        current_geometry = current_screen.geometry()
+        current_ratio = current_screen.devicePixelRatio()
+        signature = (current_geometry.width(), current_geometry.height(), current_ratio)
+        if signature != display_signature:
+            display_signature = signature
+            bounds = screen_bounds(current_geometry, current_ratio)
+            previous_cover = None
+            if not args.recordable:
+                if scanner.worker is not None:
+                    scanner.worker.request_rescan()
+                scanner.clear()
         face, camera_ready = camera.snapshot(now)
         live_scan, scanner_ready = (None, True) if args.recordable else scanner.snapshot(now)
         health = (camera_ready, scanner_ready)

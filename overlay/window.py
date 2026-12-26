@@ -28,7 +28,9 @@ class Overlay(QWidget):
             self.hide()
             return
         screen = QApplication.primaryScreen()
-        self.setGeometry(screen.geometry())
+        target_geo = screen.geometry()
+        if self.geometry() != target_geo:
+            self.setGeometry(target_geo)
         region = QRegion()
         for rect in rects:
             if rect.w > 0 and rect.h > 0:

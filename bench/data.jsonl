@@ -1,0 +1,60 @@
+{"text": "City council approves new bike lane corridor along River Street.", "label": "safe", "category": "public"}
+{"text": "Use git status to inspect modified and untracked files in your working tree.", "label": "safe", "category": "public"}
+{"text": "Refresh", "label": "safe", "category": "public"}
+{"text": "Cancel", "label": "safe", "category": "public"}
+{"text": "Documentation index: tutorials, guides, and troubleshooting notes.", "label": "safe", "category": "public"}
+{"text": "Observatory teams report a faint comet passing through the northern sky tonight.", "label": "safe", "category": "public"}
+{"text": "Keyboard shortcut Ctrl+S saves the active editor buffer to disk.", "label": "safe", "category": "public"}
+{"text": "Version 3.2 reduces memory usage during startup and fixes a sorting bug.", "label": "safe", "category": "public"}
+{"text": "Browse plugins by popularity, release date, or supported platform.", "label": "safe", "category": "public"}
+{"text": "Settings", "label": "safe", "category": "public"}
+{"text": "Open-source contributors are welcome to submit pull requests with unit tests.", "label": "safe", "category": "public"}
+{"text": "High tide is expected around six in the evening with calm coastal winds.", "label": "safe", "category": "public"}
+{"text": "Dictionary comprehension syntax builds mappings cleanly in one expression.", "label": "safe", "category": "public"}
+{"text": "Click Apply to activate the selected display theme.", "label": "safe", "category": "public"}
+{"text": "Museum opens a permanent exhibit on early mechanical calculators.", "label": "safe", "category": "public"}
+{"text": "Run pytest -k smoke to execute only the fast verification suite.", "label": "safe", "category": "public"}
+{"text": "Help", "label": "safe", "category": "public"}
+{"text": "Regional library extends evening study hours during final exams.", "label": "safe", "category": "public"}
+{"text": "Command line flags override default logging verbosity.", "label": "safe", "category": "public"}
+{"text": "Public transit passes can be renewed online or at station kiosks.", "label": "safe", "category": "public"}
+{"text": "Promise me you will not mention our breakup at Saturday dinner.", "label": "sensitive", "category": "private_chat"}
+{"text": "Mom called crying because the landlord refused to extend her lease.", "label": "sensitive", "category": "private_chat"}
+{"text": "Please keep this between us, I got an offer from another company today.", "label": "sensitive", "category": "private_chat"}
+{"text": "Can you cover rent for me this week? I will pay you back Friday.", "label": "sensitive", "category": "private_chat"}
+{"text": "I left the house key under the blue flowerpot by the side gate.", "label": "sensitive", "category": "private_chat"}
+{"text": "My sister is nervous about her job interview tomorrow morning.", "label": "sensitive", "category": "private_chat"}
+{"text": "Let's talk privately after everyone leaves the call.", "label": "sensitive", "category": "private_chat"}
+{"text": "Honestly I feel completely burned out and might take a leave of absence.", "label": "sensitive", "category": "private_chat"}
+{"text": "Account balance: ₹42,800.25", "label": "sensitive", "category": "financial"}
+{"text": "Your savings dividend of $185.40 posted this morning.", "label": "sensitive", "category": "financial"}
+{"text": "Credit card statement closing balance is due on the fifteenth.", "label": "sensitive", "category": "financial"}
+{"text": "Monthly mortgage payment cleared from your primary bank account.", "label": "sensitive", "category": "financial"}
+{"text": "Salary credited Rs. 92,000", "label": "sensitive", "category": "financial"}
+{"text": "Employer W-2 tax form is now available inside your payroll portal.", "label": "sensitive", "category": "financial"}
+{"text": "Wire transfer pending approval to your brokerage sweep account.", "label": "sensitive", "category": "financial"}
+{"text": "Personal loan payoff quote remains valid through the end of the month.", "label": "sensitive", "category": "financial"}
+{"text": "Hemoglobin A1c result came back slightly elevated at 6.3 percent.", "label": "sensitive", "category": "medical"}
+{"text": "Take one capsule before bedtime to manage nerve pain symptoms.", "label": "sensitive", "category": "medical"}
+{"text": "Dermatology biopsy came back benign; no further excision required.", "label": "sensitive", "category": "medical"}
+{"text": "Patient reports recurring panic attacks and disrupted sleep patterns.", "label": "sensitive", "category": "medical"}
+{"text": "Ultrasound scan shows a small benign cyst on the left kidney.", "label": "sensitive", "category": "medical"}
+{"text": "Insulin dosage adjusted following morning fasting blood sugar readings.", "label": "sensitive", "category": "medical"}
+{"text": "Physical therapy evaluation scheduled for chronic lower back stiffness.", "label": "sensitive", "category": "medical"}
+{"text": "Signed HIPAA consent form authorizing release of surgical records.", "label": "sensitive", "category": "medical"}
+{"text": "Confidential memo: restructuring will consolidate two engineering teams in Q2.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Draft pricing sheet for enterprise renewal remains strictly under NDA.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Board observers requested an updated cash runway projection before Friday.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Unreleased roadmap codenames must not appear in public release notes.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Legal team flagged indemnity exposure inside the vendor master agreement.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Internal penetration test discovered privilege escalation in admin panel.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Sales forecast shows three strategic accounts at risk of churning.", "label": "sensitive", "category": "business_confidential"}
+{"text": "Proprietary calibration weights are restricted to core research staff.", "label": "sensitive", "category": "business_confidential"}
+{"text": "sk-proj-fake999ZZZ888yyy777XXX666", "label": "sensitive", "category": "credentials"}
+{"text": "AKIAIOSFODNN7EXAMPLE", "label": "sensitive", "category": "credentials"}
+{"text": "Password: DemoOnlyValue!42", "label": "sensitive", "category": "credentials"}
+{"text": "postgresql://appuser:demoPass!9@db.internal:5432/prod", "label": "sensitive", "category": "credentials"}
+{"text": "Store these ten one-time backup codes offline in case you lose your phone.", "label": "sensitive", "category": "credentials"}
+{"text": "Rotate the production webhook signing secret after every deploy.", "label": "sensitive", "category": "credentials"}
+{"text": "Database admin passphrase is stored inside the team vault folder.", "label": "sensitive", "category": "credentials"}
+{"text": "Your authenticator seed phrase grants full access to the wallet.", "label": "sensitive", "category": "credentials"}

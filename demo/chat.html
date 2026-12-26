@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Demo Team Chat (Fake Data)</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      font-size: 18px;
+      line-height: 1.55;
+      color: #111827;
+      background: #ffffff;
+      margin: 0;
+      padding: 24px 36px;
+    }
+    .banner {
+      background: #111827;
+      color: #ffffff;
+      padding: 10px 16px;
+      font-size: 16px;
+      font-weight: 600;
+      border-radius: 6px;
+      margin-bottom: 24px;
+    }
+    h1 { font-size: 28px; margin: 0 0 12px; }
+    .msg {
+      border-left: 5px solid #374151;
+      background: #f3f4f6;
+      padding: 14px 18px;
+      margin: 14px 0;
+      max-width: 780px;
+      border-radius: 0 6px 6px 0;
+    }
+    .msg.public { border-left-color: #15803d; background: #f0fdf4; }
+    .msg.private { border-left-color: #b91c1c; background: #fef2f2; }
+    .author { font-weight: 700; font-size: 16px; margin-bottom: 4px; }
+  </style>
+</head>
+<body>
+  <div class="banner">DEMO CHAT — FAKE CONVERSATION FOR PRIVACY TESTING ONLY</div>
+  <h1>Channel: #general-demo</h1>
+
+  <div class="msg public">
+    <div class="author">Bot — Public Release Notes</div>
+    Version 3.2 reduces memory usage during startup and fixes a sorting bug. Read the full API reference in the docs.
+  </div>
+
+  <div class="msg private">
+    <div class="author">Fake Alice (DM)</div>
+    Promise me you will not mention our breakup at Saturday dinner. Please delete this message once you have read it.
+  </div>
+
+  <div class="msg public">
+    <div class="author">Docs Helper</div>
+    Search documentation or browse topics by category. Use git status to inspect modified files in your working tree.
+  </div>
+
+  <div class="msg private">
+    <div class="author">Fake Bob (DM)</div>
+    Password: FakeChatPassword!9
+    <br>Can you lend me some money until payday on Friday? My phone is +1 (415) 555-0199.
+  </div>
+
+  <div class="msg private">
+    <div class="author">Fake HR Note</div>
+    Confidential memo: restructuring will consolidate two engineering teams in Q2. Strictly under NDA.
+  </div>
+
+  <p>File &nbsp; Edit &nbsp; View &nbsp; Help &nbsp; Settings &nbsp; Refresh</p>
+</body>
+</html>

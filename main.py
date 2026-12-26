@@ -16,6 +16,7 @@ from intel.classify import classify
 from overlay.window import Overlay
 from overlay.win32 import exclude_from_capture, reassert_topmost
 from screen.scanner import Scanner
+from ui.status import StatusWindow
 from vision.camera import CameraThread
 
 
@@ -59,6 +60,16 @@ def guarded_cover(state, scan, bounds, strict, recordable, now, paused, camera_r
     return calculate_cover(state, scan, bounds, strict, recordable, now)
 
 
+def status_state(state, paused, camera_ready, scanner_ready):
+    if state == ThreatState.PANIC:
+        return 'PANIC'
+    if paused:
+        return 'PAUSED'
+    if not camera_ready or not scanner_ready:
+        return 'DEGRADED'
+    return state.value
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--relaxed', action='store_true')
@@ -75,6 +86,15 @@ def main():
             file=sys.stderr,
         )
         return 1
+
+    status = StatusWindow()
+    # Keep the overlay behind the panel rather than cutting a hole in it.
+    # If capture exclusion fails, hide the panel so it cannot contaminate OCR.
+    status_enabled = args.recordable or exclude_from_capture(int(status.winId()))
+    if status_enabled:
+        status.show()
+    else:
+        print('Status panel unavailable: capture exclusion failed.', file=sys.stderr, flush=True)
 
     screen = app.primaryScreen()
     geometry, ratio = screen.geometry(), screen.devicePixelRatio()
@@ -121,9 +141,10 @@ def main():
     previous_scan_ts = None
     last_topmost = 0.0
     previous_health = None
+    last_activation_ms = None
 
     def tick():
-        nonlocal previous_cover, previous_state, previous_scan_ts, last_topmost, previous_health
+        nonlocal previous_cover, previous_state, previous_scan_ts, last_topmost, previous_health, last_activation_ms
         now = time.monotonic()
         camera.poll()
         if not args.recordable:
@@ -145,6 +166,7 @@ def main():
         if state != previous_state:
             if state == ThreatState.THREAT and face is not None:
                 confirm_ms = (now - face.ts) * 1000.0
+                last_activation_ms = confirm_ms
                 print(
                     f'[state] {previous_state.value}->{state.value} '
                     f'face_result_to_tick_ms={confirm_ms:.1f} cover_rects={len(cover)}',
@@ -170,10 +192,24 @@ def main():
             elif state != previous_state:
                 print(f'[overlay] set_cover_ms={overlay_ms:.1f} rects={len(cover)}', flush=True)
             previous_cover = cover
+            if status_enabled:
+                reassert_topmost(int(status.winId()))
 
         if cover and now - last_topmost >= 0.5:
             reassert_topmost(int(overlay.winId()))
+            if status_enabled:
+                reassert_topmost(int(status.winId()))
             last_topmost = now
+
+        if status_enabled:
+            display_state = status_state(state, paused.is_set(), camera_ready, scanner_ready)
+            status.update_status(state=display_state, face_count=face.count if face else 0,
+                                 mode='strict' if strict else 'relaxed',
+                                 safe_count=len(scan.safe) if scan else 0,
+                                 sensitive_count=len(scan.sensitive) if scan else 0,
+                                 categories=scan.categories if scan else None,
+                                 ocr_ms=scan.ocr_ms if scan else 0.0,
+                                 activation_ms=last_activation_ms, now=now)
 
         if scan is not None and scan.ts != previous_scan_ts:
             previous_scan_ts = scan.ts
@@ -207,6 +243,7 @@ def main():
         if not args.recordable:
             scanner.join(timeout=3)
         camera.join(timeout=3)
+        status.close()
         overlay.hide()
 
 

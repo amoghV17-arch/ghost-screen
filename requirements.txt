@@ -1,0 +1,9 @@
+opencv-python>=4.10,<5
+numpy
+mss
+rapidocr-onnxruntime==1.4.4
+fastembed
+PySide6
+pynput
+psutil
+pytest

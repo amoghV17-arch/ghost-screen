@@ -490,6 +490,8 @@ Measure true activation latency by filming the screen and a second person with a
 
 ### Known limits, to state openly
 
+- Testing with the built-in laptop webcam confirmed blind spots beside the user and below the camera, even after repositioning. Someone there can see the screen without being detected.
+- Prioritize the global panic shield (Ctrl+Alt+P) for a manual response. It depends on the user noticing the person and does not provide automatic protection.
 - Someone outside the camera view, or hidden behind your head, is not detected.
 - A photo or a face on a phone screen can trigger it.
 - There is a short gap after a screen change before it re-covers.

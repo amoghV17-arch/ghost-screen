@@ -45,7 +45,8 @@ class Ocr:
         if engine is None:
             from rapidocr_onnxruntime import RapidOCR
 
-            engine = RapidOCR()
+            # Avoid oversubscribing the CPU and starving camera/UI threads.
+            engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
         self._engine = engine
 
     def read(self, img: Any, origin: tuple[int, int] = (0, 0)) -> list[tuple[Rect, str, float]]:

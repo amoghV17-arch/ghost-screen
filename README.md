@@ -64,6 +64,9 @@ keeps more of the screen visible, but OCR misses and unknown or misclassified
 text can remain visible. Neither mode guarantees privacy. During OCR the whole
 screen can temporarily remain covered; continuously changing content may delay
 selective visibility. Keep demo content still and allow time for the first scan.
+The status panel displays `OCR: scanning…` during inference. A scanner that is
+actively processing with a full-screen stale shield is not treated as failed for
+up to 60 seconds; a dead or unresponsive scanner still causes a full shield.
 
 Demo pages (all obviously fake data, no external assets): `demo/bank.html`, `demo/chat.html`, `demo/news.html`, and `demo/notes.py`.
 

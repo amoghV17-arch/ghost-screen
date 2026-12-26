@@ -76,6 +76,7 @@ class Scanner(threading.Thread):
         self._pending_since: float | None = None
         self._last_frame: Any = None
         self._needs_rescan = False
+        self._processing_since: float | None = None
 
     def set_ignore(self, rect: Rect | None) -> None:
         """Ignore changes inside the given screen rect (e.g. our status window)."""
@@ -93,6 +94,10 @@ class Scanner(threading.Thread):
     def request_rescan(self) -> None:
         with self._publish_lock:
             self._reset_requested.set()
+
+    def is_processing(self, now: float) -> bool:
+        started = self._processing_since
+        return started is not None and 0 <= now - started <= 60
 
     def _ensure_capture(self) -> Capture:
         if self._capture is None:
@@ -214,6 +219,20 @@ class Scanner(threading.Thread):
             self._handle_failure(exc)
 
     def _run_pending_ocr(
+        self,
+        capture: Capture,
+        frame: Any,
+        w: int,
+        h: int,
+        ignore: tuple[Rect, ...],
+    ) -> None:
+        self._processing_since = self._clock()
+        try:
+            self._run_pending_ocr_impl(capture, frame, w, h, ignore)
+        finally:
+            self._processing_since = None
+
+    def _run_pending_ocr_impl(
         self,
         capture: Capture,
         frame: Any,

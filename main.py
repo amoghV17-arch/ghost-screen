@@ -12,7 +12,7 @@ from pynput import keyboard
 from core.contracts import Rect, ScanResult
 from core.cover import cover_rects
 from core.threat import ThreatMachine, ThreatState
-from core.workers import WorkerSupervisor
+from core.workers import WorkerSupervisor, busy_scanner_is_shielded
 from intel.classify import classify
 from overlay.window import Overlay
 from overlay.win32 import exclude_from_capture, reassert_topmost
@@ -173,8 +173,13 @@ def main():
                 if scanner.worker is not None:
                     scanner.worker.request_rescan()
                 scanner.clear()
-        face, camera_ready = camera.snapshot(now)
-        live_scan, scanner_ready = (None, True) if args.recordable else scanner.snapshot(now)
+        face, camera_ready = camera.snapshot()
+        live_scan, scanner_ready = (None, True) if args.recordable else scanner.snapshot()
+        # Sample the clock after taking both snapshots; worker timestamps can
+        # otherwise be newer than the timer's earlier timestamp.
+        now = time.monotonic()
+        if not args.recordable and not scanner_ready:
+            scanner_ready = busy_scanner_is_shielded(scanner.worker, live_scan, bounds, now)
         health = (camera_ready, scanner_ready)
         if health != previous_health:
             print(f'[health] camera={"ready" if camera_ready else "unavailable"} '
@@ -233,7 +238,9 @@ def main():
                                  sensitive_count=len(scan.sensitive) if scan else 0,
                                  categories=scan.categories if scan else None,
                                  ocr_ms=scan.ocr_ms if scan else 0.0,
-                                 activation_ms=last_activation_ms, now=now)
+                                 activation_ms=last_activation_ms, now=now,
+                                 scanning=(not args.recordable and scanner.worker is not None and
+                                           scanner.worker.is_processing(now)))
 
         if scan is not None and scan.ts != previous_scan_ts:
             previous_scan_ts = scan.ts

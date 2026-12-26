@@ -127,6 +127,7 @@ class StatusWindow(QWidget):
         ocr_ms: float,
         activation_ms: float | None,
         now: float | None = None,
+        scanning: bool = False,
     ) -> None:
         """Update displayed metrics (counts, categories, timings only — never text)."""
         ts = time.monotonic() if now is None else now
@@ -139,7 +140,8 @@ class StatusWindow(QWidget):
         self._counts_label.setText(f"Safe: {safe_count} | Sensitive: {sensitive_count}")
         self._cats_label.setText(f"Categories: {format_categories(categories)}")
         act_str = "-" if activation_ms is None else f"{activation_ms:.0f} ms"
-        self._timing_label.setText(f"OCR: {ocr_ms:.0f} ms | Face→UI: {act_str}")
+        ocr_label = "scanning…" if scanning else f"{ocr_ms:.0f} ms"
+        self._timing_label.setText(f"OCR: {ocr_label} | Face→UI: {act_str}")
 
         if ts - self._last_sys_ts >= 1.0:
             self._last_sys_ts = ts

@@ -61,12 +61,12 @@ Without the cached semantic model, classification falls back to a small UI allow
 
 Strict mode also covers unknown text and non-text screen areas. Relaxed mode
 keeps more of the screen visible, but OCR misses and unknown or misclassified
-text can remain visible. Neither mode guarantees privacy. During OCR the whole
-screen can temporarily remain covered; continuously changing content may delay
-selective visibility. Keep demo content still and allow time for the first scan.
-The status panel displays `OCR: scanning…` during inference. A scanner that is
-actively processing with a full-screen stale shield is not treated as failed for
-up to 60 seconds; a dead or unresponsive scanner still causes a full shield.
+text can remain visible. Neither mode guarantees privacy. The first scan starts
+with the whole screen stale and covered; regions become available as their scans
+finish. Screen monitoring continues while OCR runs, and changed areas stay covered until
+they are rescanned. Large or continuously changing regions may still cause a
+large cover. The status panel displays `OCR: scanning…` during inference. A dead
+scanner or an OCR job stalled for more than 60 seconds causes a full shield.
 
 Demo pages (all obviously fake data, no external assets): `demo/bank.html`, `demo/chat.html`, `demo/news.html`, and `demo/notes.py`.
 
@@ -130,8 +130,14 @@ The status panel's face-to-UI number is not end-to-end activation latency; measu
 - A photo or a face on a phone screen can trigger detection.
 - The scanner polls the desktop. Screen changes can be visible briefly until the next capture and overlay update. Exact-pixel change detection reduces missed changes but can cause frequent shielding when a caret, animation, or video changes.
 - OCR and classification can misread or misclassify text. Strict mode leaves unknown content covered, but cannot guarantee that content labelled safe is actually public. Relaxed mode covers detected sensitive and stale regions and can leave unknown or missed content visible.
-- The screen is fully shielded while OCR and classification are running because the scanner cannot poll during inference. If inference or capture stalls, a stale worker result also causes a full shield.
-- OCR and model inference are synchronous native calls and cannot be interrupted by the scanner's stop event while in progress. After the call returns, shutdown skips classification and publishing. The app waits up to three seconds for the scanner; an in-flight daemon thread may outlast that wait.
+- Screen monitoring and OCR run in separate threads. Changed regions are covered
+  while awaiting OCR, and OCR results for regions that changed during inference
+  are discarded. An OCR or capture failure, an unresponsive monitor, or an OCR job
+  stalled for more than 60 seconds causes a full shield.
+- OCR and model inference are synchronous native calls and cannot be interrupted
+  by the scanner's stop event while in progress. The scanner can stop monitoring
+  promptly, but an in-flight OCR daemon thread may continue until its call returns
+  or the application exits; its result is not published after shutdown.
 - Only one monitor and English text are targeted. Elevated prompts, the secure desktop, and exclusive full-screen apps may not be covered.
 - If the app process exits or crashes, its overlay disappears.
 

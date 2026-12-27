@@ -55,6 +55,13 @@ class FakeOcr:
         return self.fn(img, origin)
 
 
+def finish_job(scanner):
+    assert scanner._job_thread is not None
+    scanner._job_thread.join(3)
+    assert not scanner._job_thread.is_alive()
+    scanner.step()
+
+
 def test_change_publishes_stale_immediately_then_ocrs_after_settle():
     clock = FakeClock(0.0)
     f1 = _solid(128, 128)
@@ -88,15 +95,16 @@ def test_change_publishes_stale_immediately_then_ocrs_after_settle():
     # Settle after 0.2s -> OCR runs and clears stale
     clock.advance(0.2)
     scanner.step()
+    finish_job(scanner)
     assert len(ocr.calls) == 1
-    assert len(results) == 3
+    assert len(results) == 2
     assert results[-1].stale == ()
     assert results[-1].safe == (Rect(2, 2, 20, 10),)
 
     # Change in top-left tile drops touching safe rect and publishes stale immediately
     clock.advance(0.1)
     scanner.step()
-    assert len(results) == 4
+    assert len(results) == 3
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(0, 0, 64, 64),)
     assert len(ocr.calls) == 1
@@ -109,6 +117,7 @@ def test_change_publishes_stale_immediately_then_ocrs_after_settle():
     # Settled (0.15s total) -> OCR runs again on padded region
     clock.advance(0.10)
     scanner.step()
+    finish_job(scanner)
     assert len(ocr.calls) == 2
     assert results[-1].stale == ()
     assert results[-1].safe == (Rect(2, 2, 20, 10),)
@@ -137,6 +146,7 @@ def test_foreground_change_drops_cache_and_rescans_full_screen():
     scanner.step()
     clock.advance(0.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].safe == (Rect(5, 5, 20, 10),)
 
     fg[0] = 200
@@ -171,6 +181,7 @@ def test_pixels_changed_during_ocr_discards_dirty_tiles():
     scanner.step()
     clock.advance(0.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(0, 0, 64, 64),)
 
@@ -198,6 +209,7 @@ def test_set_ignore_skips_status_window_changes():
     scanner.step()
     clock.advance(0.2)
     scanner.step()
+    finish_job(scanner)
     count_before = len(results)
     clock.advance(0.1)
     scanner.step()
@@ -224,16 +236,17 @@ def test_heartbeat_republishes_with_fresh_timestamp():
     scanner.step()
     clock.advance(0.2)
     scanner.step()
-    assert len(results) == 3
+    finish_job(scanner)
+    assert len(results) == 2
     t_ocr = results[-1].ts
 
     clock.advance(0.5)
     scanner.step()
-    assert len(results) == 3
+    assert len(results) == 2
 
     clock.advance(0.6)
     scanner.step()
-    assert len(results) == 4
+    assert len(results) == 3
     assert results[-1].ts > t_ocr
     assert results[-1].ok is True
 
@@ -247,6 +260,7 @@ def test_resuming_requires_full_fresh_scan():
     scanner.step()
     clock.advance(.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].ok
     scanner.request_rescan()
     clock.advance(.1)
@@ -254,6 +268,7 @@ def test_resuming_requires_full_fresh_scan():
     assert not results[-1].ok
     clock.advance(.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].ok
 
 
@@ -286,6 +301,7 @@ def test_exception_publishes_not_ok_logs_type_only_and_keeps_running(caplog):
         scanner.step()
         clock.advance(0.2)
         scanner.step()
+        finish_job(scanner)
         assert results[-1].ok is False
         assert results[-1].safe == ()
         assert "RuntimeError" in caplog.text
@@ -297,6 +313,7 @@ def test_exception_publishes_not_ok_logs_type_only_and_keeps_running(caplog):
         assert results[-1].ok is False
         clock.advance(0.2)
         scanner.step()
+        finish_job(scanner)
         assert results[-1].ok is True
 
 
@@ -315,11 +332,13 @@ def test_changes_outside_ocr_region_invalidate_cached_safe_during_classification
     scanner.step()
     clock.advance(.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].safe == (Rect(200, 10, 20, 10),)
     clock.advance(.1)
     scanner.step()
     clock.advance(.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(192, 0, 64, 64),)
 
@@ -338,16 +357,17 @@ def test_foreground_change_during_classification_re_covers_entire_screen():
     scanner.step()
     clock.advance(.2)
     scanner.step()
+    finish_job(scanner)
     assert results[-1].safe == ()
     assert results[-1].stale == (Rect(0, 0, 128, 128),)
 
 
-def test_scanner_covers_whole_screen_while_ocr_is_in_progress():
+def test_scanner_keeps_changed_region_stale_while_ocr_is_in_progress():
     clock = FakeClock(0)
     frame = _solid(128, 256)
     results = []
     def read(_img, _origin):
-        assert results[-1].stale == (Rect(0, 0, 256, 128),)
+        assert results[-1].stale == (Rect(0, 0, 64, 64),)
         return []
     capture = FakeCapture([frame])
     scanner = Scanner(results.append, capture=capture, ocr=FakeOcr(read),
@@ -357,7 +377,9 @@ def test_scanner_covers_whole_screen_while_ocr_is_in_progress():
     scanner._stale = [Rect(0, 0, 64, 64)]
     scanner._safe = [Rect(200, 10, 20, 10)]
     scanner._publish(clock())
-    scanner._run_pending_ocr(capture, frame, 256, 128, ())
+    scanner._start_pending_ocr(frame, 256, 128)
+    scanner._job_thread.join(3)
+    scanner._finish_job(clock())
     assert results[-1].ok and not results[-1].stale
 
 
@@ -413,6 +435,8 @@ def test_continuous_pixel_changes_do_not_starve_ocr():
                       get_foreground=lambda: 1, clock=clock, settle_s=.15)
     for _ in range(12):
         scanner.step()
+        if scanner._job_thread:
+            scanner._job_thread.join(1)
         clock.advance(.1)
     assert ocr.calls, 'OCR must run even while pixels continue changing'
 
@@ -430,6 +454,45 @@ def test_unaffected_safe_text_can_appear_while_another_tile_keeps_changing():
                       get_foreground=lambda: 1, clock=clock)
     for _ in range(12):
         scanner.step()
+        if scanner._job_thread:
+            scanner._job_thread.join(1)
         clock.advance(.1)
     assert any(Rect(4, 4, 30, 12) in result.safe and
                Rect(64, 0, 64, 64) in result.stale for result in results)
+
+
+def test_changed_tile_does_not_uncover_rest_of_known_sensitive_line():
+    clock = FakeClock(0)
+    first = _solid(64, 128)
+    changed = first.copy()
+    changed[10:20, 70:80] = 255
+    scanner = Scanner(lambda _: None, capture=FakeCapture([first, changed]),
+                      ocr=FakeOcr(), get_foreground=lambda: 1, clock=clock)
+    scanner.step()
+    scanner._pending = []
+    scanner._stale = []
+    scanner._sensitive = [Rect(50, 10, 40, 10)]
+    clock.advance(.1)
+    scanner.step()
+    assert Rect(50, 10, 40, 10) in scanner._sensitive
+
+
+def test_rescan_that_misses_text_keeps_known_sensitive_covered():
+    scanner = Scanner(lambda _: None)
+    secret = Rect(10, 10, 30, 10)
+    scanner._sensitive = [secret]
+    scanner._apply_region_results(Rect(0, 0, 100, 100), [], ())
+    assert secret in scanner._sensitive
+
+
+def test_changed_ocr_sensitive_line_keeps_its_entire_extent_stale():
+    scanner = Scanner(lambda _: None)
+    class Finished:
+        def is_alive(self): return False
+    scanner._job_thread = Finished()
+    scanner._job_region = Rect(0, 0, 128, 64)
+    scanner._job_dirty = [Rect(64, 0, 64, 64)]
+    secret = Rect(50, 10, 40, 10)
+    scanner._job_result = ([(secret, 'sensitive', 'test')], 1.0, None)
+    scanner._finish_job(1)
+    assert secret in scanner._stale

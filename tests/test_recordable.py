@@ -31,16 +31,3 @@ def test_hotkey_signals_dispatch_to_requested_actions():
     hotkeys.panic.emit()
     assert calls == ['mode', 'pause']
     assert machine.state == ThreatState.PANIC
-
-
-def test_busy_scan_does_not_cover_safe_state_but_keeps_threat_fully_covered():
-    from core.workers import busy_scanner_is_shielded
-    class Worker:
-        def is_alive(self): return True
-        def is_processing(self, now): return now < 60
-    screen = Rect(0, 0, 100, 100)
-    scan = ScanResult(1, stale=(screen,))
-    ready = busy_scanner_is_shielded(Worker(), scan, screen, 10)
-    assert ready
-    assert guarded_cover(ThreatState.SAFE, scan, screen, False, False, 10, False, True, ready) == []
-    assert guarded_cover(ThreatState.THREAT, scan, screen, False, False, 10, False, True, ready) == [screen]

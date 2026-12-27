@@ -69,22 +69,6 @@ def test_worker_start_failure_retries_once_and_stays_unready():
     assert not supervisor.snapshot(0)[1]
 
 
-def test_busy_scanner_is_healthy_only_with_a_recent_full_shield():
-    from core.contracts import Rect, ScanResult
-    from core.workers import busy_scanner_is_shielded
-    screen = Rect(0, 0, 100, 100)
-    class Scanner:
-        def __init__(self, active=True): self.active = active
-        def is_alive(self): return self.active
-        def is_processing(self, now): return self.active and now < 60
-    scan = ScanResult(0, stale=(screen,))
-    assert busy_scanner_is_shielded(Scanner(), scan, screen, 10)
-    assert not busy_scanner_is_shielded(Scanner(), ScanResult(0, stale=(Rect(0, 0, 50, 50),)), screen, 10)
-    assert not busy_scanner_is_shielded(Scanner(), ScanResult(0, ok=False), screen, 10)
-    assert not busy_scanner_is_shielded(Scanner(False), scan, screen, 10)
-    assert not busy_scanner_is_shielded(Scanner(), scan, screen, 60)
-
-
 def test_live_snapshot_uses_time_after_reading_result(monkeypatch):
     import core.workers as workers
     paused = threading.Event()

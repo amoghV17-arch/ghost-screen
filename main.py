@@ -12,7 +12,7 @@ from pynput import keyboard
 from core.contracts import Rect, ScanResult
 from core.cover import cover_rects
 from core.threat import ThreatMachine, ThreatState
-from core.workers import WorkerSupervisor, busy_scanner_is_shielded
+from core.workers import WorkerSupervisor
 from intel.classify import classify
 from overlay.window import Overlay
 from overlay.win32 import exclude_from_capture, reassert_topmost
@@ -178,8 +178,6 @@ def main():
         # Sample the clock after taking both snapshots; worker timestamps can
         # otherwise be newer than the timer's earlier timestamp.
         now = time.monotonic()
-        if not args.recordable and not scanner_ready:
-            scanner_ready = busy_scanner_is_shielded(scanner.worker, live_scan, bounds, now)
         health = (camera_ready, scanner_ready)
         if health != previous_health:
             print(f'[health] camera={"ready" if camera_ready else "unavailable"} '

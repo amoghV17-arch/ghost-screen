@@ -7,12 +7,26 @@ import time
 from typing import Any, Callable
 
 from core.contracts import Rect, ScanResult
+from core.cover import _subtract
 from intel.classify import classify as default_classify
 from screen.capture import Capture
-from screen.changes import ChangeDetector, merge_rects, rects_intersect, union_rect
+from screen.changes import ChangeDetector, rects_intersect
 from screen.ocr import Ocr
 
 logger = logging.getLogger(__name__)
+
+
+def _add_disjoint(existing: list[Rect], additions: list[Rect]) -> list[Rect]:
+    """Union rectangles without filling the gaps in an L-shaped region."""
+    result = list(existing)
+    for rect in additions:
+        pieces = [rect]
+        for covered in result:
+            pieces = [part for piece in pieces for part in _subtract(piece, covered)]
+            if not pieces:
+                break
+        result.extend(pieces)
+    return result
 
 
 def get_foreground_window_id() -> int:
@@ -24,7 +38,7 @@ def get_foreground_window_id() -> int:
 
 
 class Scanner(threading.Thread):
-    """Captures the screen at 10 Hz, tracks changed tiles, and runs settled OCR."""
+    """Monitor changed tiles while a separate worker scans bounded regions."""
 
     def __init__(
         self,
@@ -60,7 +74,7 @@ class Scanner(threading.Thread):
         self._stop_event = threading.Event()
         self._pause_event = pause_event or threading.Event()
         self._reset_requested = threading.Event()
-        self._publish_lock = threading.Lock()
+        self._publish_lock = threading.RLock()
         self._ignore_lock = threading.Lock()
         self._ignore_rects: tuple[Rect, ...] = ()
 
@@ -77,6 +91,14 @@ class Scanner(threading.Thread):
         self._last_frame: Any = None
         self._needs_rescan = False
         self._processing_since: float | None = None
+        self._job_thread: threading.Thread | None = None
+        self._job_lock = threading.Lock()
+        self._job_result = None
+        self._job_region: Rect | None = None
+        self._job_dirty: list[Rect] = []
+        self._epoch = 0
+        self._job_epoch = 0
+        self._job_timed_out = False
 
     def set_ignore(self, rect: Rect | None) -> None:
         """Ignore changes inside the given screen rect (e.g. our status window)."""
@@ -89,7 +111,8 @@ class Scanner(threading.Thread):
 
     def stop(self) -> None:
         """Request the scanner thread to stop."""
-        self._stop_event.set()
+        with self._publish_lock:
+            self._stop_event.set()
 
     def request_rescan(self) -> None:
         with self._publish_lock:
@@ -109,15 +132,17 @@ class Scanner(threading.Thread):
             self._ocr = Ocr()
         return self._ocr
 
-    def _publish(self, now: float, ok: bool = True, cover_all: Rect | None = None) -> None:
+    def _publish(self, now: float, ok: bool = True) -> None:
         with self._publish_lock:
+            if self._stop_event.is_set():
+                return
             ok = ok and not self._needs_rescan and not self._reset_requested.is_set()
             if ok:
                 result = ScanResult(
                     ts=now,
                     safe=tuple(self._safe),
                     sensitive=tuple(self._sensitive),
-                    stale=(cover_all,) if cover_all is not None else tuple(self._stale),
+                    stale=tuple(self._stale),
                     categories=dict(self._categories),
                     ocr_ms=self._last_ocr_ms,
                     ok=True,
@@ -149,6 +174,7 @@ class Scanner(threading.Thread):
         self._last_change_ts = None
         self._pending_since = None
         self._needs_rescan = True
+        self._epoch += 1
         self._detector.reset()
         self._publish(self._clock(), ok=False)
 
@@ -166,6 +192,7 @@ class Scanner(threading.Thread):
                 self._last_change_ts = None
                 self._pending_since = None
                 self._needs_rescan = True
+                self._epoch += 1
                 self._detector.reset()
                 self._publish(self._clock(), ok=False)
             capture = self._ensure_capture()
@@ -186,6 +213,7 @@ class Scanner(threading.Thread):
                 self._pending = [full]
                 self._last_change_ts = now
                 self._pending_since = now
+                self._epoch += 1
                 self._detector.reset()
                 self._detector.detect(frame, ignore=ignore)
                 self._publish(now, ok=True)
@@ -195,22 +223,30 @@ class Scanner(threading.Thread):
             changed = self._detector.detect(frame, ignore=ignore)
 
             if changed:
+                if self._job_thread is not None:
+                    self._job_dirty = _add_disjoint(self._job_dirty, changed)
                 if self._pending_since is None:
                     self._pending_since = now
                 self._safe = self._drop_touching(self._safe, changed)
-                self._sensitive = self._drop_touching(self._sensitive, changed)
-                self._stale = merge_rects(self._stale + changed)
-                self._pending = merge_rects(self._pending + changed)
+                self._stale = _add_disjoint(self._stale, changed)
+                self._pending = _add_disjoint(self._pending, changed)
                 self._last_change_ts = now
                 # Publish stale tiles immediately before running OCR.
                 self._publish(now, ok=True)
-                if now - self._pending_since < self.max_wait_s:
-                    return
+            self._finish_job(now)
+
+            if self._job_thread is not None and self._processing_since is not None:
+                if now - self._processing_since > 60 and not self._job_timed_out:
+                    self._job_timed_out = True
+                    self._handle_failure(TimeoutError())
+                if now - self._last_publish_ts >= self.heartbeat_s:
+                    self._publish(now, ok=True)
+                return
 
             if self._pending and self._last_change_ts is not None:
                 if ((now - self._last_change_ts) >= self.settle_s or
                         (self._pending_since is not None and now - self._pending_since >= self.max_wait_s)):
-                    self._run_pending_ocr(capture, frame, w, h, ignore)
+                    self._start_pending_ocr(frame, w, h)
                     return
 
             if (now - self._last_publish_ts) >= self.heartbeat_s:
@@ -218,35 +254,17 @@ class Scanner(threading.Thread):
         except Exception as exc:
             self._handle_failure(exc)
 
-    def _run_pending_ocr(
-        self,
-        capture: Capture,
-        frame: Any,
-        w: int,
-        h: int,
-        ignore: tuple[Rect, ...],
-    ) -> None:
-        self._processing_since = self._clock()
-        try:
-            self._run_pending_ocr_impl(capture, frame, w, h, ignore)
-        finally:
-            self._processing_since = None
-
-    def _run_pending_ocr_impl(
-        self,
-        capture: Capture,
-        frame: Any,
-        w: int,
-        h: int,
-        ignore: tuple[Rect, ...],
-    ) -> None:
-        raw_box = union_rect(self._pending)
-        if raw_box is None:
+    def _start_pending_ocr(self, frame: Any, w: int, h: int) -> None:
+        if self._stop_event.is_set():
+            return
+        if not self._pending:
             self._pending = []
             self._pending_since = None
             return
 
-        region = self._pad_and_clamp(raw_box, w, h)
+        first = self._pending[0]
+        chunk = Rect(first.x, first.y, min(first.w, 640), min(first.h, 360))
+        region = self._pad_and_clamp(chunk, w, h)
         if region.w <= 0 or region.h <= 0:
             self._pending = []
             self._pending_since = None
@@ -254,67 +272,76 @@ class Scanner(threading.Thread):
             self._publish(self._clock(), ok=True)
             return
 
-        # The scanner cannot poll while inference runs; close every hole first.
-        self._publish(self._clock(), cover_all=Rect(0, 0, w, h))
+        crop = frame[region.y : region.y + region.h, region.x : region.x + region.w].copy()
+        self._pending = [part for area in self._pending for part in _subtract(area, region)]
+        self._pending_since = self._clock() if self._pending else None
+        self._last_change_ts = self._pending_since
+        self._job_dirty = []
+        self._job_region = region
+        self._job_epoch = self._epoch
+        self._job_timed_out = False
+        self._processing_since = self._clock()
+
+        def infer():
+            try:
+                ocr = self._ensure_ocr()
+                if self._stop_event.is_set():
+                    return
+                t0 = self._clock()
+                lines = ocr.read(crop, origin=(region.x, region.y))
+                elapsed = (self._clock() - t0) * 1000.0
+                if self._stop_event.is_set():
+                    return
+                classified = self._classify(lines)
+                result = (classified, elapsed, None)
+            except Exception as exc:
+                result = (None, 0.0, exc)
+            with self._job_lock:
+                self._job_result = result
+
+        self._job_thread = threading.Thread(target=infer, name='ghostscreen-ocr', daemon=True)
+        self._job_thread.start()
+
+    def _finish_job(self, now: float) -> None:
+        if self._job_thread is None or self._stop_event.is_set():
+            return
+        with self._job_lock:
+            result = self._job_result
+            self._job_result = None
+        if result is None:
+            if not self._job_thread.is_alive():
+                self._job_thread = None
+                self._processing_since = None
+                self._handle_failure(RuntimeError('OCR worker stopped unexpectedly'))
+            return
+        region, epoch, dirty = self._job_region, self._job_epoch, self._job_dirty
+        self._job_thread = None
+        self._job_region = None
+        self._job_dirty = []
+        self._processing_since = None
+        classified, elapsed, error = result
         if self._stop_event.is_set():
             return
-        crop = frame[region.y : region.y + region.h, region.x : region.x + region.w]
-        ocr = self._ensure_ocr()
-        if self._stop_event.is_set():
+        if epoch != self._epoch:
             return
-        t0 = self._clock()
-        lines = ocr.read(crop, origin=(region.x, region.y))
-        if self._stop_event.is_set():
+        if error is not None:
+            self._handle_failure(error)
             return
-        self._last_ocr_ms = (self._clock() - t0) * 1000.0
-
-        # Classify before the final capture so changes during either operation are detected.
-        classified = self._classify(lines)
-        if self._stop_event.is_set():
-            return
-        after_frame = capture.grab()
-        after_now = self._clock()
-        ah, aw = after_frame.shape[:2]
-        if ah == h and aw == w:
-            dirty_during_ocr = self._detector.changed_tiles_between(
-                frame,
-                after_frame,
-                ignore=ignore,
-            )
-        else:
-            dirty_during_ocr = [Rect(x=0, y=0, w=aw, h=ah)]
-
-        foreground_after = self._get_foreground()
-        if foreground_after != self._last_fg:
-            dirty_during_ocr = [Rect(0, 0, aw, ah)]
-            self._last_fg = foreground_after
-
-        # Advance only after recording all changed tiles across the whole screen.
-        self._detector.detect(after_frame, ignore=ignore)
-        self._last_frame = after_frame
-
-        if dirty_during_ocr:
-            # Discard OCR results touching tiles that changed mid-scan.
-            classified = [
-                item
-                for item in classified
-                if not any(rects_intersect(item[0], d) for d in dirty_during_ocr)
-            ]
-            self._apply_region_results(region, classified, dirty_during_ocr)
-            self._pending = merge_rects(dirty_during_ocr)
-            self._stale = merge_rects(dirty_during_ocr)
-            self._last_change_ts = after_now
-            self._pending_since = after_now
-            self._publish(after_now, ok=True)
-            return
-
-        self._apply_region_results(region, classified, ())
-        self._pending = []
-        self._pending_since = None
-        self._stale = []
-        self._last_change_ts = None
-        self._needs_rescan = False
-        self._publish(after_now, ok=True)
+        self._last_ocr_ms = elapsed
+        invalid_sensitive = [item[0] for item in classified if item[1] == 'sensitive' and
+                             any(rects_intersect(item[0], d) for d in dirty)]
+        self._pending = _add_disjoint(self._pending, invalid_sensitive)
+        if invalid_sensitive and self._pending_since is None:
+            self._pending_since = now
+            self._last_change_ts = now
+        valid = [item for item in classified if not any(rects_intersect(item[0], d) for d in dirty)]
+        self._apply_region_results(region, valid, dirty)
+        self._stale = list(self._pending)
+        if not self._pending:
+            self._last_change_ts = None
+            self._pending_since = None
+            self._needs_rescan = False
+        self._publish(now, ok=True)
 
     def _apply_region_results(
         self,
@@ -324,7 +351,15 @@ class Scanner(threading.Thread):
     ) -> None:
         drop_boxes = [region, *dirty_during_ocr]
         self._safe = self._drop_touching(self._safe, drop_boxes)
-        self._sensitive = self._drop_touching(self._sensitive, drop_boxes)
+        # Keep a known secret covered when OCR misses it or a changed tile only
+        # covers part of its old box. A clean, fully covering safe result may
+        # replace it after the area has been rescanned.
+        clean_safe = [rect for rect, label, _ in classified if label == 'safe']
+        self._sensitive = [old for old in self._sensitive if not (
+            not any(rects_intersect(old, d) for d in dirty_during_ocr) and
+            any(r.x <= old.x and r.y <= old.y and r.x + r.w >= old.x + old.w and
+                r.y + r.h >= old.y + old.h for r in clean_safe)
+        )]
 
         counts: dict[str, int] = {}
         for rect, label, category in classified:
@@ -332,7 +367,8 @@ class Scanner(threading.Thread):
             if label == "safe":
                 self._safe.append(rect)
             elif label == "sensitive":
-                self._sensitive.append(rect)
+                if rect not in self._sensitive:
+                    self._sensitive.append(rect)
 
         if len(drop_boxes) == 1 and region.w > 0 and region.h > 0:
             # Merge counts roughly; keep only counts (never text).

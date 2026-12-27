@@ -103,18 +103,18 @@ class ChangeDetector:
         origin: tuple[int, int] = (0, 0),
     ) -> list[Rect]:
         """Compare two frames directly and return merged Rects of changed tiles."""
-        prev_gray = _to_gray(prev_frame)
-        curr_gray = _to_gray(curr_frame)
         ox, oy = origin
-        h, w = curr_gray.shape
-        if prev_gray.shape != curr_gray.shape:
+        h, w = curr_frame.shape[:2]
+        if prev_frame.shape != curr_frame.shape:
             return [Rect(x=ox, y=oy, w=w, h=h)]
 
-        if self.pixel_threshold == 0 and prev_frame.shape == curr_frame.shape:
+        if self.pixel_threshold == 0:
             diff = curr_frame != prev_frame
             if diff.ndim == 3:
                 diff = np.any(diff, axis=2)
         else:
+            prev_gray = _to_gray(prev_frame)
+            curr_gray = _to_gray(curr_frame)
             diff = np.abs(curr_gray.astype(np.int16) - prev_gray.astype(np.int16)) > self.pixel_threshold
 
         for rect in ignore:

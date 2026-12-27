@@ -176,7 +176,12 @@ class _OnnxBgeEmbedder:
         self._tokenizer = Tokenizer.from_file(tok_path)
         self._tokenizer.enable_truncation(max_length=512)
         self._tokenizer.enable_padding(pad_id=0, pad_token="[PAD]")
-        self._session = ort.InferenceSession(onnx_path, providers=["CPUExecutionProvider"])
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        options.inter_op_num_threads = 1
+        options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+        options.add_session_config_entry("session.inter_op.allow_spinning", "0")
+        self._session = ort.InferenceSession(onnx_path, sess_options=options, providers=["CPUExecutionProvider"])
         self._input_names = {inp.name for inp in self._session.get_inputs()}
 
     def embed(self, texts: Sequence[str]) -> np.ndarray:

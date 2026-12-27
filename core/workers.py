@@ -2,16 +2,6 @@ import threading
 import time
 
 
-def busy_scanner_is_shielded(worker, scan, screen, now):
-    if worker is None or not worker.is_alive() or scan is None or not scan.ok:
-        return False
-    if not worker.is_processing(now) or not 0 <= now - scan.ts <= 60:
-        return False
-    return any(r.x <= screen.x and r.y <= screen.y and
-               r.x + r.w >= screen.x + screen.w and
-               r.y + r.h >= screen.y + screen.h for r in scan.stale)
-
-
 class WorkerSupervisor:
     """Keep only current worker results and retry a dead worker once."""
 

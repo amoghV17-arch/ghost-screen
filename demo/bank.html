@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <title>Demo Bank Portal (Fake Data)</title>
+  <link rel="stylesheet" href="simulation.css">
+  <script src="simulation.js" defer></script>
   <style>
     body {
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -39,6 +41,11 @@
   </style>
 </head>
 <body>
+  <div class="simulation-control" role="region" aria-label="Simulation controls">
+    <span>SIMULATION · Preselected fake data</span>
+    <button type="button" data-simulation-toggle aria-pressed="false">Cover: OFF</button>
+    <small>Press S to toggle</small>
+  </div>
   <div class="banner">DEMO BANK — OBVIOUSLY FAKE DATA FOR PRIVACY TESTING ONLY</div>
   <h1>Example National Bank</h1>
   <div class="nav">
@@ -56,14 +63,14 @@
 
   <div class="card">
     <h2>Account Summary</h2>
-    <div class="field"><span class="label">Account Balance:</span> ₹42,800.25</div>
-    <div class="field"><span class="label">Available Balance:</span> $1,250.00</div>
-    <div class="field"><span class="label">Card Number:</span> 4532 0151 1283 0366</div>
-    <div class="field"><span class="label">PAN:</span> ABCDE1234F</div>
-    <div class="field"><span class="label">Aadhaar:</span> 2345 6789 0123</div>
-    <div class="field"><span class="label">Email:</span> fake.demo@example-bank.test</div>
-    <div class="field"><span class="label">Phone:</span> +91 98765 43210</div>
-    <div class="field"><span class="label">Your OTP is</span> 482910</div>
+    <div class="field"><span class="label">Account Balance:</span> <span data-demo-sensitive>₹42,800.25</span></div>
+    <div class="field"><span class="label">Available Balance:</span> <span data-demo-sensitive>$1,250.00</span></div>
+    <div class="field"><span class="label">Card Number:</span> <span data-demo-sensitive>4532 0151 1283 0366</span></div>
+    <div class="field"><span class="label">PAN:</span> <span data-demo-sensitive>ABCDE1234F</span></div>
+    <div class="field"><span class="label">Aadhaar:</span> <span data-demo-sensitive>2345 6789 0123</span></div>
+    <div class="field"><span class="label">Email:</span> <span data-demo-sensitive>fake.demo@example-bank.test</span></div>
+    <div class="field"><span class="label">Phone:</span> <span data-demo-sensitive>+91 98765 43210</span></div>
+    <div class="field"><span class="label">Your OTP is</span> <span data-demo-sensitive>482910</span></div>
   </div>
 
   <p>
@@ -73,8 +80,8 @@
 
   <div class="card">
     <h2>Recent Statement Note</h2>
-    <p>Salary credited Rs. 92,000 from Example Demo Employer Inc.</p>
-    <p>Minimum payment due on your credit card statement next week.</p>
+    <p><span data-demo-sensitive>Salary credited Rs. 92,000 from Example Demo Employer Inc.</span></p>
+    <p><span data-demo-sensitive>Minimum payment due on your credit card statement next week.</span></p>
   </div>
 </body>
 </html>

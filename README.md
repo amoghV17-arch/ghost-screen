@@ -71,6 +71,19 @@ scanner or an OCR job stalled for more than 60 seconds causes a full shield.
 
 Demo pages (all obviously fake data, no external assets): `demo/bank.html`, `demo/chat.html`, `demo/news.html`, and `demo/notes.py`.
 
+### Predetermined video simulation
+
+The bank and chat demo pages also contain a visibly labelled **SIMULATION**
+control. It covers preselected fake fields and messages; it does not use the
+webcam, OCR, classifier, or GhostScreen's overlay. Describe it as a simulation
+when recording or presenting it.
+
+Serve the repository locally with `python -m http.server 5500 --bind 127.0.0.1`
+and open `/demo/bank.html` and `/demo/chat.html` on that server. Click the cover
+button or press **S** while the page is focused to toggle
+the masks. Pages on the same local origin synchronize the toggle. The normal
+GhostScreen application does not need to be running for this simulation.
+
 ## Hotkeys
 
 | Shortcut | Action |

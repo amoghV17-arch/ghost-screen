@@ -3,6 +3,8 @@
 <head>
   <meta charset="UTF-8">
   <title>Demo Team Chat (Fake Data)</title>
+  <link rel="stylesheet" href="simulation.css">
+  <script src="simulation.js" defer></script>
   <style>
     body {
       font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
@@ -37,6 +39,11 @@
   </style>
 </head>
 <body>
+  <div class="simulation-control" role="region" aria-label="Simulation controls">
+    <span>SIMULATION · Preselected fake data</span>
+    <button type="button" data-simulation-toggle aria-pressed="false">Cover: OFF</button>
+    <small>Press S to toggle</small>
+  </div>
   <div class="banner">DEMO CHAT — FAKE CONVERSATION FOR PRIVACY TESTING ONLY</div>
   <h1>Channel: #general-demo</h1>
 
@@ -46,8 +53,8 @@
   </div>
 
   <div class="msg private">
-    <div class="author">Fake Alice (DM)</div>
-    Promise me you will not mention our breakup at Saturday dinner. Please delete this message once you have read it.
+    <div class="author"><span data-demo-sensitive>Fake Alice</span> (DM)</div>
+    <span data-demo-sensitive>Promise me you will not mention our breakup at Saturday dinner. Please delete this message once you have read it.</span>
   </div>
 
   <div class="msg public">
@@ -56,14 +63,14 @@
   </div>
 
   <div class="msg private">
-    <div class="author">Fake Bob (DM)</div>
-    Password: FakeChatPassword!9
-    <br>Can you lend me some money until payday on Friday? My phone is +1 (415) 555-0199.
+    <div class="author"><span data-demo-sensitive>Fake Bob</span> (DM)</div>
+    Password: <span data-demo-sensitive>FakeChatPassword!9</span>
+    <br><span data-demo-sensitive>Can you lend me some money until payday on Friday? My phone is +1 (415) 555-0199.</span>
   </div>
 
   <div class="msg private">
     <div class="author">Fake HR Note</div>
-    Confidential memo: restructuring will consolidate two engineering teams in Q2. Strictly under NDA.
+    <span data-demo-sensitive>Confidential memo: restructuring will consolidate two engineering teams in Q2. Strictly under NDA.</span>
   </div>
 
   <p>File &nbsp; Edit &nbsp; View &nbsp; Help &nbsp; Settings &nbsp; Refresh</p>

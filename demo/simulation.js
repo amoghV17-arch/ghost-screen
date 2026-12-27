@@ -1,36 +1,30 @@
 (() => {
-  const storageKey = 'ghostscreen-demo-cover-v1';
-  const button = document.querySelector('[data-simulation-toggle]');
-  let enabled = false;
-
+  let connected = false;
+  let covered = false;
+  let inFlight = false;
   function render() {
-    document.body.dataset.demoCover = enabled ? 'on' : 'off';
-    button.textContent = enabled ? 'Cover: ON' : 'Cover: OFF';
-    button.setAttribute('aria-pressed', String(enabled));
+    document.body.dataset.demoCover = covered ? 'on' : 'off';
   }
-
-  function toggle() {
-    enabled = !enabled;
-    render();
-    try { localStorage.setItem(storageKey, enabled ? 'on' : 'off'); } catch (_) {}
-  }
-
-  try { enabled = localStorage.getItem(storageKey) === 'on'; } catch (_) {}
-  button.addEventListener('click', toggle);
-  document.addEventListener('keydown', (event) => {
-    const target = event.target;
-    if (event.repeat || event.ctrlKey || event.altKey || event.metaKey ||
-        target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-    if (event.key.toLowerCase() === 's') {
-      event.preventDefault();
-      toggle();
-    }
-  });
-  window.addEventListener('storage', (event) => {
-    if (event.key === storageKey) {
-      enabled = event.newValue === 'on';
+  async function poll() {
+    if (inFlight) return;
+    inFlight = true;
+    try {
+      const response = await fetch('http://127.0.0.1:8765/state', {
+        cache: 'no-store', signal: AbortSignal.timeout(1000)
+      });
+      if (!response.ok) throw new Error('unavailable');
+      const state = await response.json();
+      if (typeof state.covered !== 'boolean') throw new Error('invalid');
+      connected = true;
+      covered = state.covered;
+    } catch (_) {
+      if (connected) covered = true;
+    } finally {
       render();
+      inFlight = false;
     }
-  });
+  }
   render();
+  poll();
+  setInterval(poll, 150);
 })();

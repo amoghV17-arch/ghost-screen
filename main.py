@@ -1,4 +1,5 @@
 import argparse
+import ctypes
 import math
 import sys
 import threading
@@ -11,6 +12,7 @@ from pynput import keyboard
 # Import Scanner (and thus screen.capture DPI awareness) before QApplication.
 from core.contracts import Rect, ScanResult
 from core.cover import cover_rects
+from core.local_state import LocalStateServer
 from core.threat import ThreatMachine, ThreatState
 from core.workers import WorkerSupervisor
 from intel.classify import classify
@@ -71,6 +73,25 @@ def status_state(state, paused, camera_ready, scanner_ready):
     return state.value
 
 
+def demo_cover_state(state, paused, camera_ready, strict):
+    covered = paused or not camera_ready or state != ThreatState.SAFE
+    full = (paused or not camera_ready or state in (ThreatState.PANIC, ThreatState.DEGRADED)
+            or (strict and state != ThreatState.SAFE))
+    return covered, full
+
+
+def demo_page_foreground():
+    user32 = ctypes.windll.user32
+    user32.GetForegroundWindow.restype = ctypes.c_void_p
+    hwnd = user32.GetForegroundWindow()
+    if not hwnd:
+        return False
+    user32.GetWindowTextW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int)
+    title = ctypes.create_unicode_buffer(512)
+    user32.GetWindowTextW(hwnd, title, len(title))
+    return title.value.startswith(('Demo Bank Portal (Fake Data)', 'Demo Team Chat (Fake Data)'))
+
+
 def screen_bounds(geometry, ratio):
     return Rect(0, 0, math.ceil(geometry.width() * ratio), math.ceil(geometry.height() * ratio))
 
@@ -79,9 +100,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--relaxed', action='store_true')
     parser.add_argument('--recordable', action='store_true')
+    parser.add_argument('--demo-pages', action='store_true')
     parser.add_argument('--debug-metrics', action='store_true',
                         help='Print detailed scan and overlay timings')
     args = parser.parse_args()
+    if args.demo_pages and args.recordable:
+        parser.error('--demo-pages and --recordable cannot be combined')
+
+    local_state = LocalStateServer() if args.demo_pages else None
+    if local_state:
+        local_state.start()
 
     app = QApplication(sys.argv[:1])
     app.setQuitOnLastWindowClosed(False)
@@ -109,7 +137,7 @@ def main():
     display_signature = (geometry.width(), geometry.height(), ratio)
 
     paused = threading.Event()
-    strict = not args.relaxed
+    strict = not (args.relaxed or args.demo_pages)
     camera = WorkerSupervisor(lambda callback: CameraThread(callback, pause_event=paused),
                               lambda face, now: face.healthy and 0 <= now - face.ts < 1, paused)
     scanner = WorkerSupervisor(lambda callback: Scanner(on_scan=callback, classify=classify, pause_event=paused),
@@ -123,7 +151,7 @@ def main():
     def toggle_pause():
         if paused.is_set():
             camera.clear()
-            if not args.recordable:
+            if not (args.recordable or args.demo_pages):
                 if scanner.worker is not None:
                     scanner.worker.request_rescan()
                 scanner.clear()
@@ -156,7 +184,7 @@ def main():
         nonlocal bounds, display_signature
         now = time.monotonic()
         camera.poll()
-        if not args.recordable:
+        if not (args.recordable or args.demo_pages):
             scanner.poll()
         current_screen = app.primaryScreen()
         if current_screen is None:
@@ -171,12 +199,12 @@ def main():
             display_signature = signature
             bounds = screen_bounds(current_geometry, current_ratio)
             previous_cover = None
-            if not args.recordable:
+            if not (args.recordable or args.demo_pages):
                 if scanner.worker is not None:
                     scanner.worker.request_rescan()
                 scanner.clear()
         face, camera_ready = camera.snapshot()
-        live_scan, scanner_ready = (None, True) if args.recordable else scanner.snapshot()
+        live_scan, scanner_ready = (None, True) if (args.recordable or args.demo_pages) else scanner.snapshot()
         # Sample the clock after taking both snapshots; worker timestamps can
         # otherwise be newer than the timer's earlier timestamp.
         now = time.monotonic()
@@ -187,9 +215,15 @@ def main():
             previous_health = health
         state = machine.update(face, now)
 
-        scan = None if args.recordable else live_scan
-        cover = guarded_cover(state, scan, bounds, strict, args.recordable, now,
-                              paused.is_set(), camera_ready, scanner_ready)
+        scan = None if (args.recordable or args.demo_pages) else live_scan
+        if local_state:
+            local_state.covered, full_shield = demo_cover_state(state, paused.is_set(), camera_ready, strict)
+            if local_state.covered and not demo_page_foreground():
+                full_shield = True
+            cover = [bounds] if full_shield else []
+        else:
+            cover = guarded_cover(state, scan, bounds, strict, args.recordable, now,
+                                  paused.is_set(), camera_ready, scanner_ready)
 
         # Timing logs: numbers only, never screen text.
         if state != previous_state:
@@ -239,7 +273,7 @@ def main():
                                  categories=scan.categories if scan else None,
                                  ocr_ms=scan.ocr_ms if scan else 0.0,
                                  activation_ms=last_activation_ms, now=now,
-                                 scanning=(not args.recordable and scanner.worker is not None and
+                                 scanning=(not (args.recordable or args.demo_pages) and scanner.worker is not None and
                                            scanner.worker.is_processing(now)))
 
         if args.debug_metrics and scan is not None and scan.ts != previous_scan_ts:
@@ -259,7 +293,7 @@ def main():
     timer.start(33)
 
     camera.start()
-    if not args.recordable:
+    if not (args.recordable or args.demo_pages):
         scanner.start()
     listener.start()
     print('Ctrl+Alt+P: panic; Ctrl+Alt+Q: quit; Ctrl+Alt+M: mode; Ctrl+Alt+S: pause', flush=True)
@@ -268,12 +302,14 @@ def main():
     finally:
         timer.stop()
         listener.stop()
-        if not args.recordable:
+        if not (args.recordable or args.demo_pages):
             scanner.stop()
         camera.stop()
-        if not args.recordable:
+        if not (args.recordable or args.demo_pages):
             scanner.join(timeout=3)
         camera.join(timeout=3)
+        if local_state:
+            local_state.close()
         status.close()
         overlay.hide()
 

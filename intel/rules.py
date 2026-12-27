@@ -5,6 +5,20 @@ from typing import Sequence
 
 from core.contracts import Rect
 
+_FIELD_LABEL_ONLY = re.compile(
+    r"(?:your\s+)?(?:account\s+summary|(?:account\s+|available\s+)?balance|"
+    r"account\s+(?:number|no\.?|name)|card\s+number|"
+    r"pan(?:\s+card)?|aadhaar(?:\s+number)?|email(?:\s+address)?|"
+    r"(?:phone|mobile)(?:\s+number)?|password|passcode|otp|"
+    r"pin|cvv|ifsc(?:\s+code)?|routing\s+number|iban)"
+    r"(?:\s+is)?\s*[:：]?\s*", re.IGNORECASE,
+)
+
+
+def is_field_label_only(text: str) -> bool:
+    return bool(_FIELD_LABEL_ONLY.fullmatch(text.strip()))
+
+
 # --- Compiled regex patterns ---
 
 _PRIVATE_KEY_RE = re.compile(
@@ -209,6 +223,7 @@ def context(lines: Sequence[tuple[Rect, str, float]]) -> dict[int, str]:
             same_row = (
                 abs(val_cy - label_cy) <= row_tol
                 and val_rect.x >= label_rect.x
+                and val_right > label_right
                 and (val_rect.x - label_right) <= max(240, label_rect.h * 12)
             )
 
@@ -220,6 +235,19 @@ def context(lines: Sequence[tuple[Rect, str, float]]) -> dict[int, str]:
                 and val_rect.x <= label_right + h_margin
                 and val_right >= label_rect.x - h_margin
             )
+
+            if below and not same_row and is_field_label_only(val_text):
+                # A following label with its own value is a new row, not the
+                # preceding label's value. Without that evidence stay cautious.
+                for k, (other, other_text, _) in enumerate(lines):
+                    if k == i or k == j or not other_text.strip():
+                        continue
+                    other_cy = other.y + other.h / 2.0
+                    if (abs(other_cy - val_cy) <= max(val_rect.h, other.h) * .7 and
+                            other.x >= val_right - max(2, val_rect.h * .1) and
+                            other.x - val_right <= max(240, val_rect.h * 12)):
+                        below = False
+                        break
 
             if same_row or below:
                 hits.setdefault(j, cat)

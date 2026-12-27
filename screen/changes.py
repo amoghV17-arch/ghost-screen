@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Iterable
 
 import numpy as np
+import cv2
 
 from core.contracts import Rect
 
@@ -108,9 +109,12 @@ class ChangeDetector:
             return [Rect(x=ox, y=oy, w=w, h=h)]
 
         if self.pixel_threshold == 0:
-            diff = curr_frame != prev_frame
+            diff = cv2.absdiff(curr_frame, prev_frame)
             if diff.ndim == 3:
-                diff = np.any(diff, axis=2)
+                channels = cv2.split(diff)
+                diff = channels[0]
+                for channel in channels[1:]:
+                    diff = cv2.bitwise_or(diff, channel)
         else:
             prev_gray = _to_gray(prev_frame)
             curr_gray = _to_gray(curr_frame)

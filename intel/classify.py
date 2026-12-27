@@ -6,6 +6,7 @@ from typing import Sequence
 from core.contracts import Rect
 from intel.rules import context as rules_context
 from intel.rules import detect as rules_detect
+from intel.rules import is_field_label_only
 from intel.semantic import SemanticClassifier, group_paragraphs
 
 MIN_OCR_CONF = 0.8
@@ -54,7 +55,6 @@ UI_ALLOW_LIST = frozenset(
 
 _DEFAULT_SEMANTIC = SemanticClassifier()
 
-
 def _is_allow_listed_ui(text: str) -> bool:
     normalized = re.sub(r"[\s:.\-_/|]+", " ", text.strip().lower()).strip()
     if not normalized:
@@ -93,6 +93,13 @@ def classify(
             continue
         if conf < MIN_OCR_CONF:
             out[i] = (rect, "unknown", "low_conf")
+            continue
+        # Exempt an exact label only after checking whether it is itself a value.
+        if is_field_label_only(text):
+            out[i] = (rect, "safe", "field_label")
+            continue
+        if _is_allow_listed_ui(text):
+            out[i] = (rect, "safe", "public")
             continue
         semantic_candidates.append(i)
 

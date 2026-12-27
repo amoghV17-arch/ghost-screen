@@ -91,7 +91,11 @@ All numbers below were measured on `Intel(R) Core(TM) i5-10210U CPU @ 1.60GHz`, 
 | Mode | Precision | Recall | F1 | Sensitive marked `safe` | Public kept visible |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Rules only | `1.000` | `0.175` | `0.298` (`tp=7 fp=0 fn=33`) | `0` | `0/20 (0.0%)` |
-| Rules + semantic | `1.000` | `0.900` | `0.947` (`tp=36 fp=0 fn=4`) | `0` | `11/20 (55.0%)` |
+| Rules + semantic | `1.000` | `0.900` | `0.947` (`tp=36 fp=0 fn=4`) | `0` | `14/20 (70.0%)` |
+
+The classifier numbers above were rechecked after the field-label and navigation
+changes. The OCR and pipeline timings below are from the earlier OCR settings;
+rerun the benchmarks to measure the current version on your machine.
 
 ### OCR timing spike (`spikes/ocr_spike.py`, 5 full-screen runs)
 

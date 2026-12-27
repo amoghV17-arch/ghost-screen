@@ -496,3 +496,57 @@ def test_changed_ocr_sensitive_line_keeps_its_entire_extent_stale():
     scanner._job_result = ([(secret, 'sensitive', 'test')], 1.0, None)
     scanner._finish_job(1)
     assert secret in scanner._stale
+
+
+def test_first_scan_keeps_widely_spaced_label_and_value_in_same_crop():
+    clock = FakeClock(0)
+    frame = _solid(360, 1280)
+    def read(image, origin):
+        label = (Rect(600, 50, 120, 20), 'Account Balance:', .99)
+        value = (Rect(800, 50, 100, 20), '42000', .99)
+        return [label, value] if image.shape[1] >= 900 else [label]
+    results = []
+    scanner = Scanner(results.append, capture=FakeCapture([frame]), ocr=FakeOcr(read),
+                      get_foreground=lambda: 1, clock=clock)
+    scanner.step()
+    clock.advance(.2)
+    scanner.step()
+    finish_job(scanner)
+    assert Rect(800, 50, 100, 20) in results[-1].sensitive
+
+
+def test_padding_only_ocr_fragment_does_not_create_false_sensitive_cover():
+    scanner = Scanner(lambda _: None)
+    class Finished:
+        def is_alive(self): return False
+    scanner._job_thread = Finished()
+    scanner._job_region = Rect(0, 360, 960, 360)
+    fragment = Rect(76, 744, 63, 14)
+    scanner._job_result = ([(fragment, 'sensitive', 'test')], 1.0, None)
+    scanner._finish_job(1)
+    assert fragment not in scanner._sensitive
+    assert fragment in scanner._stale
+
+
+def test_sensitive_box_crossing_chunk_boundary_remains_covered():
+    scanner = Scanner(lambda _: None)
+    class Finished:
+        def is_alive(self): return False
+    scanner._job_thread = Finished()
+    scanner._job_region = Rect(0, 360, 960, 360)
+    secret = Rect(80, 710, 100, 25)
+    scanner._job_result = ([(secret, 'sensitive', 'test')], 1.0, None)
+    scanner._finish_job(1)
+    assert secret in scanner._sensitive
+
+
+def test_padding_fragment_already_covered_sensitive_does_not_trigger_rescan_loop():
+    scanner = Scanner(lambda _: None)
+    class Finished:
+        def is_alive(self): return False
+    scanner._job_thread = Finished()
+    scanner._job_region = Rect(0, 360, 960, 360)
+    scanner._sensitive = [Rect(73, 735, 68, 24)]
+    scanner._job_result = ([(Rect(76, 744, 63, 14), 'sensitive', 'test')], 1.0, None)
+    scanner._finish_job(1)
+    assert not scanner._pending

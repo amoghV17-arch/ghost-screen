@@ -117,6 +117,22 @@ def test_default_detects_small_caret_sized_change():
     assert det.detect(changed) == [Rect(0, 0, 64, 64)]
 
 
+def test_exact_detection_catches_each_color_channel_and_grayscale_changes():
+    for channel in range(3):
+        det = ChangeDetector()
+        first = np.zeros((64, 64, 3), dtype=np.uint8)
+        det.detect(first)
+        changed = first.copy()
+        changed[3, 4, channel] = 1
+        assert det.detect(changed) == [Rect(0, 0, 64, 64)]
+    det = ChangeDetector()
+    first = np.zeros((64, 64), dtype=np.uint8)
+    det.detect(first)
+    changed = first.copy()
+    changed[3, 4] = 1
+    assert det.detect(changed) == [Rect(0, 0, 64, 64)]
+
+
 def test_merge_rects_and_intersect_helpers():
     assert rects_intersect(Rect(0, 0, 10, 10), Rect(5, 5, 10, 10)) is True
     assert rects_intersect(Rect(0, 0, 10, 10), Rect(10, 0, 10, 10)) is False

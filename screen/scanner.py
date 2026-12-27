@@ -263,7 +263,8 @@ class Scanner(threading.Thread):
             return
 
         first = self._pending[0]
-        chunk = Rect(first.x, first.y, min(first.w, 640), min(first.h, 360))
+        # Wider strips preserve label/value context and reduce per-crop OCR overhead.
+        chunk = Rect(first.x, first.y, min(first.w, 960), min(first.h, 360))
         region = self._pad_and_clamp(chunk, w, h)
         if region.w <= 0 or region.h <= 0:
             self._pending = []
@@ -273,11 +274,12 @@ class Scanner(threading.Thread):
             return
 
         crop = frame[region.y : region.y + region.h, region.x : region.x + region.w].copy()
-        self._pending = [part for area in self._pending for part in _subtract(area, region)]
+        # Padding supplies context, but only the core chunk becomes scanned.
+        self._pending = [part for area in self._pending for part in _subtract(area, chunk)]
         self._pending_since = self._clock() if self._pending else None
         self._last_change_ts = self._pending_since
         self._job_dirty = []
-        self._job_region = region
+        self._job_region = chunk
         self._job_epoch = self._epoch
         self._job_timed_out = False
         self._processing_since = self._clock()
@@ -328,6 +330,20 @@ class Scanner(threading.Thread):
             self._handle_failure(error)
             return
         self._last_ocr_ms = elapsed
+        # Padding-only sensitive fragments might be clipped labels or genuine
+        # secrets. Keep their area stale until a centered rescan resolves them.
+        padding_sensitive = [item[0] for item in classified if item[1] == 'sensitive'
+                             and not rects_intersect(item[0], region)
+                             and not any(old.x <= item[0].x and old.y <= item[0].y and
+                                         old.x + old.w >= item[0].x + item[0].w and
+                                         old.y + old.h >= item[0].y + item[0].h
+                                         for old in self._sensitive)]
+        self._pending = _add_disjoint(self._pending, padding_sensitive)
+        if padding_sensitive and self._pending_since is None:
+            self._pending_since = now
+            self._last_change_ts = now
+        # Sensitive boxes crossing the core edge are retained in full.
+        classified = [item for item in classified if rects_intersect(item[0], region)]
         invalid_sensitive = [item[0] for item in classified if item[1] == 'sensitive' and
                              any(rects_intersect(item[0], d) for d in dirty)]
         self._pending = _add_disjoint(self._pending, invalid_sensitive)

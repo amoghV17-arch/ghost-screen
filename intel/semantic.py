@@ -144,7 +144,7 @@ def group_paragraphs(lines: Sequence[tuple[Rect, str, float]]) -> list[list[int]
             h_ref = max(rect.h, prev_rect.h, 1)
             vert_gap = rect.y - (prev_rect.y + prev_rect.h)
             overlap = min(rect.x + rect.w, prev_rect.x + prev_rect.w) - max(rect.x, prev_rect.x)
-            min_w = min(rect.w, prev_rect.w, 1)
+            min_w = max(1, min(rect.w, prev_rect.w))
             if -0.3 * h_ref <= vert_gap <= 1.2 * h_ref and overlap >= 0.25 * min_w:
                 group.append(idx)
                 placed = True

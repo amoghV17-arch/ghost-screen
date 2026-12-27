@@ -46,7 +46,10 @@ class Ocr:
             from rapidocr_onnxruntime import RapidOCR
 
             # Avoid oversubscribing the CPU and starving camera/UI threads.
-            engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
+            # Crops are already screen-resolution; avoid enlarging their short
+            # side to 736 pixels, which makes small rescans unnecessarily slow.
+            engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1,
+                              det_limit_type="max")
         self._engine = engine
 
     def read(self, img: Any, origin: tuple[int, int] = (0, 0)) -> list[tuple[Rect, str, float]]:

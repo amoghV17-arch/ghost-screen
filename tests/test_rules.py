@@ -73,6 +73,12 @@ def test_context_marks_same_row_value_as_sensitive():
     assert hits == {1: "credential"}
 
 
+def test_context_keeps_partially_overlapping_value_sensitive():
+    lines = [(Rect(10, 100, 100, 20), 'Password:', .99),
+             (Rect(105, 100, 130, 20), 'fakeSecret123', .95)]
+    assert context(lines).get(1) == 'credential'
+
+
 def test_context_marks_value_directly_below_label():
     lines = [
         (Rect(40, 50, 150, 22), "Account Balance", 0.99),
@@ -81,3 +87,21 @@ def test_context_marks_value_directly_below_label():
     ]
     hits = context(lines)
     assert hits == {1: "financial"}
+
+
+def test_context_does_not_treat_next_field_label_as_previous_value():
+    lines = [
+        (Rect(10, 100, 100, 20), 'Account Balance:', .99),
+        (Rect(180, 100, 100, 20), '$100.00', .99),
+        (Rect(10, 148, 100, 20), 'Card Number:', .99),
+        (Rect(180, 148, 150, 20), '4532 0151 1283 0366', .99),
+    ]
+    hits = context(lines)
+    assert 2 not in hits
+    assert 1 in hits and 3 in hits
+
+
+def test_context_keeps_label_shaped_value_below_a_password_sensitive():
+    lines = [(Rect(10, 100, 100, 20), 'Password:', .99),
+             (Rect(10, 130, 100, 20), 'Email', .99)]
+    assert context(lines).get(1) == 'credential'

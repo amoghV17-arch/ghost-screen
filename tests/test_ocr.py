@@ -34,3 +34,19 @@ def test_ocr_read_delegates_to_engine_and_applies_origin():
 
     ocr = Ocr(engine=FakeEngine())
     assert ocr.read("fake-img", origin=(12, 34)) == [(Rect(x=12, y=34, w=10, h=8), "ok", 0.88)]
+
+
+def test_real_ocr_detects_fake_credential_at_small_and_normal_text_sizes():
+    import cv2
+    import numpy as np
+    import pytest
+    from intel.rules import detect
+
+    pytest.importorskip('rapidocr_onnxruntime')
+    image = np.full((300, 800, 3), 255, dtype=np.uint8)
+    for i, scale in enumerate((.4, .5, .7)):
+        cv2.putText(image, 'Password: pretend-secret-123', (20, 60 + i * 80),
+                    cv2.FONT_HERSHEY_SIMPLEX, scale, (0, 0, 0), 1, cv2.LINE_AA)
+    lines = Ocr().read(image)
+    sensitive = [rect for rect, text, _ in lines if detect(text) == 'credential']
+    assert all(any(r.y <= y < r.y + r.h for r in sensitive) for y in (55, 135, 215))

@@ -79,6 +79,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--relaxed', action='store_true')
     parser.add_argument('--recordable', action='store_true')
+    parser.add_argument('--debug-metrics', action='store_true',
+                        help='Print detailed scan and overlay timings')
     args = parser.parse_args()
 
     app = QApplication(sys.argv[:1])
@@ -209,14 +211,14 @@ def main():
             overlay_t0 = time.monotonic()
             overlay.set_cover(cover)
             overlay_ms = (time.monotonic() - overlay_t0) * 1000.0
-            if state in (ThreatState.THREAT, ThreatState.RECOVERY) and scan is not None and scan.stale:
+            if args.debug_metrics and state in (ThreatState.THREAT, ThreatState.RECOVERY) and scan is not None and scan.stale:
                 recover_ms = (time.monotonic() - scan.ts) * 1000.0
                 print(
                     f'[recover] stale={len(scan.stale)} publish_to_overlay_ms={recover_ms:.1f} '
                     f'overlay_ms={overlay_ms:.1f} cover_rects={len(cover)}',
                     flush=True,
                 )
-            elif state != previous_state:
+            elif args.debug_metrics and state != previous_state:
                 print(f'[overlay] set_cover_ms={overlay_ms:.1f} rects={len(cover)}', flush=True)
             previous_cover = cover
             if status_enabled:
@@ -240,7 +242,7 @@ def main():
                                  scanning=(not args.recordable and scanner.worker is not None and
                                            scanner.worker.is_processing(now)))
 
-        if scan is not None and scan.ts != previous_scan_ts:
+        if args.debug_metrics and scan is not None and scan.ts != previous_scan_ts:
             previous_scan_ts = scan.ts
             if scan.ocr_ms > 0.0 or scan.stale or not scan.ok:
                 print(

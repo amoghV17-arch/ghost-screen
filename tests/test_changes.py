@@ -56,6 +56,31 @@ def test_separate_changed_regions_stay_separate():
     assert Rect(192, 128, 64, 64) in rects
 
 
+def test_l_shaped_change_does_not_mark_unchanged_corner_stale():
+    det = ChangeDetector()
+    first = _solid(128, 128)
+    changed = first.copy()
+    changed[2, 2] = 255
+    changed[2, 66] = 255
+    changed[66, 2] = 255
+    det.detect(first)
+    rects = det.detect(changed)
+    assert any(r.x <= 2 < r.x+r.w and r.y <= 66 < r.y+r.h for r in rects)
+    assert not any(r.x <= 66 < r.x+r.w and r.y <= 66 < r.y+r.h for r in rects)
+
+
+def test_changed_tile_rectangles_preserve_exact_shape_at_screen_edges():
+    det = ChangeDetector(tile_size=64)
+    changed = {(0, 0), (0, 1), (1, 0), (1, 2), (2, 0), (2, 2)}
+    boxes = det._group_tiles(changed, 150, 150)
+    for row in range(3):
+        for col in range(3):
+            x, y = min(col * 64 + 1, 149), min(row * 64 + 1, 149)
+            covered = any(r.x <= x < r.x+r.w and r.y <= y < r.y+r.h for r in boxes)
+            assert covered == ((row, col) in changed)
+    assert all(r.x >= 0 and r.y >= 0 and r.x+r.w <= 150 and r.y+r.h <= 150 for r in boxes)
+
+
 def test_ignore_rect_suppresses_changes():
     det = ChangeDetector(tile_size=64, pixel_threshold=12, min_changed_ratio=0.02)
     f1 = _solid(128, 128)

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from collections import deque
 from typing import Iterable
 
 import numpy as np
@@ -157,39 +156,28 @@ class ChangeDetector:
     ) -> list[Rect]:
         ts = self.tile_size
         ox, oy = origin
-        visited: set[tuple[int, int]] = set()
         boxes: list[Rect] = []
-
-        for start in changed:
-            if start in visited:
-                continue
-            q = deque([start])
-            visited.add(start)
-            min_r = max_r = start[0]
-            min_c = max_c = start[1]
-            while q:
-                cr, cc = q.popleft()
-                if cr < min_r:
-                    min_r = cr
-                if cr > max_r:
-                    max_r = cr
-                if cc < min_c:
-                    min_c = cc
-                if cc > max_c:
-                    max_c = cc
-                for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-                    nxt = (cr + dr, cc + dc)
-                    if nxt in changed and nxt not in visited:
-                        visited.add(nxt)
-                        q.append(nxt)
-
-            x0 = ox + min_c * ts
-            y0 = oy + min_r * ts
-            x1 = ox + min(w, (max_c + 1) * ts)
-            y1 = oy + min(h, (max_r + 1) * ts)
-            boxes.append(Rect(x=x0, y=y0, w=x1 - x0, h=y1 - y0))
-
-        return merge_rects(boxes)
+        active: dict[tuple[int, int], Rect] = {}
+        for row in range((h + ts - 1) // ts):
+            columns = sorted(col for r, col in changed if r == row)
+            runs = []
+            for col in columns:
+                if runs and col == runs[-1][1] + 1:
+                    runs[-1] = (runs[-1][0], col)
+                else:
+                    runs.append((col, col))
+            next_active: dict[tuple[int, int], Rect] = {}
+            y0, y1 = oy + row * ts, oy + min(h, (row + 1) * ts)
+            for first, last in runs:
+                key = (first, last)
+                x0, x1 = ox + first * ts, ox + min(w, (last + 1) * ts)
+                previous = active.pop(key, None)
+                next_active[key] = (Rect(x0, previous.y, x1 - x0, y1 - previous.y)
+                                    if previous else Rect(x0, y0, x1 - x0, y1 - y0))
+            boxes.extend(active.values())
+            active = next_active
+        boxes.extend(active.values())
+        return boxes
 
     def detect(self, frame: np.ndarray, ignore: Iterable[Rect] = ()) -> list[Rect]:
         """Compare frame against the previous frame and return merged changed Rects."""

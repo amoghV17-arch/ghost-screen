@@ -56,6 +56,7 @@ Optional flags:
 
 - `python main.py --relaxed` — cover only sensitive and stale regions.
 - `python main.py --recordable` — skip capture exclusion and use a full shield while covered so the overlay can be screen-recorded safely.
+- `python main.py --debug-metrics` — print detailed scan and overlay timings. Keep the terminal outside the monitored area when possible, since scrolling logs can trigger rescans.
 
 Without the cached semantic model, classification falls back to a small UI allow-list (`Save`, `Cancel`, `Help`, etc.).
 

@@ -1,17 +1,30 @@
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import threading
+from urllib.parse import parse_qs, urlsplit
 
 
 class LocalStateServer:
     def __init__(self, port=8765):
         self.covered = True
+        self.metrics = {}
         state = self
 
         class Handler(BaseHTTPRequestHandler):
             def do_GET(self):
-                if self.path != '/state':
+                request = urlsplit(self.path)
+                if request.path != '/state':
                     self.send_error(404)
                     return
+                query = parse_qs(request.query)
+                try:
+                    page = query['page'][0]
+                    count = int(query['count'][0])
+                    elapsed = int(query['elapsed'][0])
+                    running = int(query['running'][0])
+                    if page in ('bank', 'chat') and 0 <= count <= 100 and 0 <= elapsed <= 60000 and running in (0, 1):
+                        state.metrics[page] = (count, elapsed, bool(running))
+                except (KeyError, IndexError, ValueError):
+                    pass
                 payload = b'{"covered":true}' if state.covered else b'{"covered":false}'
                 self.send_response(200)
                 self.send_header('Content-Type', 'application/json')

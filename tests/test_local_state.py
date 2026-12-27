@@ -33,5 +33,11 @@ def test_local_state_server():
         server.covered = False
         with urllib.request.urlopen(url, timeout=2) as response:
             assert json.load(response) == {'covered': False}
+        with urllib.request.urlopen(url + '?page=bank&count=5&elapsed=240&running=1', timeout=2) as response:
+            assert json.load(response) == {'covered': False}
+        assert server.metrics['bank'] == (5, 240, True)
+        with urllib.request.urlopen(url + '?page=bank&count=999&elapsed=1&running=0', timeout=2):
+            pass
+        assert server.metrics['bank'] == (5, 240, True)
     finally:
         server.close()

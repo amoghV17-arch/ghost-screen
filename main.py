@@ -85,11 +85,15 @@ def demo_page_foreground():
     user32.GetForegroundWindow.restype = ctypes.c_void_p
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
-        return False
+        return None
     user32.GetWindowTextW.argtypes = (ctypes.c_void_p, ctypes.c_wchar_p, ctypes.c_int)
     title = ctypes.create_unicode_buffer(512)
     user32.GetWindowTextW(hwnd, title, len(title))
-    return title.value.startswith(('Demo Bank Portal (Fake Data)', 'Demo Team Chat (Fake Data)'))
+    if title.value.startswith('Demo Bank Portal (Fake Data)'):
+        return 'bank'
+    if title.value.startswith('Demo Team Chat (Fake Data)'):
+        return 'chat'
+    return None
 
 
 def screen_bounds(geometry, ratio):
@@ -266,6 +270,7 @@ def main():
 
         if status_enabled:
             display_state = status_state(state, paused.is_set(), camera_ready, scanner_ready)
+            page_metrics = local_state.metrics.get(demo_page_foreground()) if local_state else None
             status.update_status(state=display_state, face_count=face.count if face else 0,
                                  mode='strict' if strict else 'relaxed',
                                  safe_count=len(scan.safe) if scan else 0,
@@ -274,7 +279,8 @@ def main():
                                  ocr_ms=scan.ocr_ms if scan else 0.0,
                                  activation_ms=last_activation_ms, now=now,
                                  scanning=(not (args.recordable or args.demo_pages) and scanner.worker is not None and
-                                           scanner.worker.is_processing(now)))
+                                           scanner.worker.is_processing(now)),
+                                 mask_metrics=page_metrics if page_metrics is not None else ((0, 0, False) if local_state else None))
 
         if args.debug_metrics and scan is not None and scan.ts != previous_scan_ts:
             previous_scan_ts = scan.ts

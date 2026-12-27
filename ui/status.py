@@ -128,6 +128,7 @@ class StatusWindow(QWidget):
         activation_ms: float | None,
         now: float | None = None,
         scanning: bool = False,
+        mask_metrics: tuple[int, int, bool] | None = None,
     ) -> None:
         """Update displayed metrics (counts, categories, timings only — never text)."""
         ts = time.monotonic() if now is None else now
@@ -137,11 +138,16 @@ class StatusWindow(QWidget):
             f"font-size: 13px; font-weight: 700; color: {color};"
         )
         self._meta_label.setText(f"Faces: {face_count} | Mode: {mode}")
-        self._counts_label.setText(f"Safe: {safe_count} | Sensitive: {sensitive_count}")
+        self._counts_label.setText(f"Safe: {safe_count} | Sensitive: {sensitive_count}" if mask_metrics is None
+                                   else f"Masked regions: {mask_metrics[0]}")
         self._cats_label.setText(f"Categories: {format_categories(categories)}")
         act_str = "-" if activation_ms is None else f"{activation_ms:.0f} ms"
         ocr_label = "scanning…" if scanning else f"{ocr_ms:.0f} ms"
-        self._timing_label.setText(f"OCR: {ocr_label} | Face→UI: {act_str}")
+        if mask_metrics is None:
+            self._timing_label.setText(f"OCR: {ocr_label} | Face→UI: {act_str}")
+        else:
+            mask_time = 'applying…' if mask_metrics[2] else f'{mask_metrics[1]} ms'
+            self._timing_label.setText(f"Masks: {mask_time} | Face→UI: {act_str}")
 
         if ts - self._last_sys_ts >= 1.0:
             self._last_sys_ts = ts
